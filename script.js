@@ -14,7 +14,7 @@ const versionMenu     = document.getElementById("versionMenu");
 const versionValue    = document.getElementById("versionValue");
 const versionItems    = document.querySelectorAll("[data-version]");
 
-let version = "v1";
+let version = "v3";
 
 const domainWeb = "luaushield-obf.vercel.app";
 
@@ -1992,10 +1992,14 @@ async function buatObfV2(src, pakaiJunk, exeOnly) {
 
 async function buatObfV3(src, pakaiJunk, exeOnly) {
   const v1Code = buatObfV1(src, pakaiJunk, false);
-
-  return await buatObfV2(
+  const code = await buatObfV2(
     v1Code, pakaiJunk, exeOnly
   );
+
+  return "-- this code was obfuscator by " +
+    "LuauShield v3 ( https://" + domainWeb +
+    " )\n\n" +
+    "return(function(...) " + code + " end)(...)";
 }
 
 function setStatus(t) {
