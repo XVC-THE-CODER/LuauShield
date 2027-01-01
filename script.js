@@ -16,6 +16,10 @@ const versionItems    = document.querySelectorAll("[data-version]");
 
 let version = "v1";
 
+const alphabet91 =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
+  "0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\"";
+
 const namaTerlarang = new Set([
   "do", "if", "in", "or",
   "and", "end", "for", "nil",
@@ -94,17 +98,6 @@ function angka(list) {
   return list.join(",");
 }
 
-function simbolAcak(n) {
-  const a = "!@#$%^&*_-+=<>?/|:;,.~";
-  let s = "";
-
-  for (let i = 0; i < n; i++) {
-    s += a[acak(0, a.length - 1)];
-  }
-
-  return s;
-}
-
 function buatJunkFuse(namaState) {
   const parts = [];
   const opcode = [];
@@ -123,39 +116,45 @@ function buatJunkFuse(namaState) {
     konstanta.push(acak(10, 999));
   }
 
-  const vOp   = namaBaru(namaState);
-  const vPc   = namaBaru(namaState);
-  const vAcc  = namaBaru(namaState);
-  const vTxt  = namaBaru(namaState);
-  const vCode = namaBaru(namaState);
+  const vOp  = namaBaru(namaState);
+  const vH   = namaBaru(namaState);
+  const vPc  = namaBaru(namaState);
+  const vAcc = namaBaru(namaState);
+  const vX   = namaBaru(namaState);
+
+  const handler = [];
+
+  for (let i = 0; i < 4; i++) {
+    handler.push(
+      "function(" + vX + ") return ((" + vX + "+" +
+      acak(3, 97) + ")*" + acak(3, 17) + "-" +
+      acak(1, 89) + ")%997 end"
+    );
+  }
 
   parts.push(
     "do local " + vOp + "={" + opcode.join(",") + "};" +
+    "local " + vH + "={" + handler.join(",") + "};" +
     "local " + vPc + "=1;" +
-    "local " + vAcc + "=0;" +
-    "local " + vTxt + "=string.char(" +
-    angka(kodeHuruf) + ");" +
+    "local " + vAcc + "=" + acak(10, 999) + ";" +
     "while " + vPc + "<=#" + vOp + " do " +
-    "local " + vCode + "=" + vOp + "[" + vPc + "];" +
-    "if " + vCode + "==1 then " +
-    vAcc + "=(" + vAcc + "+#" + vTxt + ")%997 " +
-    "elseif " + vCode + "==2 then " +
-    vAcc + "=(" + vAcc + "*3+7)%997 " +
-    "elseif " + vCode + "==3 then " +
-    "if type(" + vTxt + ")==\"string\" then " +
-    vAcc + "=(" + vAcc + "+string.byte(" +
-    vTxt + ",1))%997 end " +
-    "else " + vAcc + "=(" + vAcc + "+1)%997 end;" +
+    vAcc + "=" + vH + "[" + vOp + "[" + vPc + "]](" +
+    vAcc + ");" +
     vPc + "=" + vPc + "+1 end;" +
     "if " + vAcc + "==12345 then " +
     vAcc + "=" + vAcc + "+1 end end"
   );
 
+  const vSeed    = namaBaru(namaState);
+  const vOpaque  = namaBaru(namaState);
   const vEnvJunk = namaBaru(namaState);
   const vCheck   = namaBaru(namaState);
 
   parts.push(
-    "do local " + vEnvJunk + "=getfenv and getfenv();" +
+    "do local " + vSeed + "=" + acak(100, 9999) + ";" +
+    "local " + vOpaque + "=(" + vSeed + "*" + vSeed +
+    "+" + vSeed + ")%2;" +
+    "local " + vEnvJunk + "=getfenv and getfenv();" +
     "local " + vCheck + "=0;" +
     "if " + vEnvJunk + " then " +
     vCheck + "=" + vCheck + "+1 end;" +
@@ -163,12 +162,37 @@ function buatJunkFuse(namaState) {
     vCheck + "=" + vCheck + "+2 end;" +
     "if type(table.concat)==\"function\" then " +
     vCheck + "=" + vCheck + "+4 end;" +
+    "if " + vOpaque + "~=0 then " +
+    vCheck + "=" + vCheck + "+999 end;" +
     "if " + vCheck + "==999 then " + vCheck + "=0 end end"
+  );
+
+  const vStateJunk = namaBaru(namaState);
+  const vAccJunk   = namaBaru(namaState);
+
+  parts.push(
+    "do local " + vStateJunk + "=1;" +
+    "local " + vAccJunk + "=0;" +
+    "while " + vStateJunk + "~=0 do " +
+    "if " + vStateJunk + "==2 then " +
+    vAccJunk + "=(" + vAccJunk + "*3+7)%997;" +
+    vStateJunk + "=3 " +
+    "elseif " + vStateJunk + "==1 then " +
+    vAccJunk + "=" + vAccJunk + "+" + acak(10, 999) + ";" +
+    vStateJunk + "=2 " +
+    "elseif " + vStateJunk + "==99 then " +
+    vAccJunk + "=" + vAccJunk + "+999;" +
+    vStateJunk + "=0 " +
+    "elseif " + vStateJunk + "==3 then " +
+    vAccJunk + "=(" + vAccJunk + "+" + vAccJunk + ")%997;" +
+    vStateJunk + "=0 end end;" +
+    "if " + vAccJunk + "<0 then " + vAccJunk + "=0 end end"
   );
 
   const vConst = namaBaru(namaState);
   const vSum   = namaBaru(namaState);
   const vI     = namaBaru(namaState);
+  const vTxt   = namaBaru(namaState);
 
   parts.push(
     "do local " + vConst + "={" + konstanta.join(",") +
@@ -177,64 +201,109 @@ function buatJunkFuse(namaState) {
     "for " + vI + "=1,#" + vConst + " do " +
     "if type(" + vConst + "[" + vI + "])==\"number\" then " +
     vSum + "=" + vSum + "+" + vConst + "[" + vI + "] end end;" +
-    "if " + vSum + "<0 then " + vSum + "=0 end end"
+    "local " + vTxt + "=string.char(" +
+    angka(kodeHuruf) + ");" +
+    "if type(" + vTxt + ")==\"string\" then " +
+    vSum + "=" + vSum + "+#" + vTxt + " end;" +
+    "if " + vSum + "==123456 then " +
+    vSum + "=" + vSum + "+1 end end"
   );
 
   return parts;
 }
 
-function decodeV1(enc, huruf) {
-  const bersih = enc.replace(/[^a-z]/g, "");
+function encodeBase91(bytes) {
+  let b = 0;
+  let n = 0;
+  let out = "";
+
+  for (let i = 0; i < bytes.length; i++) {
+    b |= bytes[i] << n;
+    n += 8;
+
+    if (n > 13) {
+      let v = b & 8191;
+
+      if (v > 88) {
+        b >>= 13;
+        n -= 13;
+      } else {
+        v = b & 16383;
+        b >>= 14;
+        n -= 14;
+      }
+
+      out += alphabet91[v % 91];
+      out += alphabet91[Math.floor(v / 91)];
+    }
+  }
+
+  if (n > 0) {
+    out += alphabet91[b % 91];
+
+    if (n > 7 || b > 90) {
+      out += alphabet91[Math.floor(b / 91)];
+    }
+  }
+
+  return out;
+}
+
+function decodeBase91(enc) {
+  const bersih = enc.replace(/'/g, "");
   const hasil = [];
+  let b = 0;
+  let n = 0;
+  let v = -1;
 
-  for (let i = 0; i < bersih.length; i += 2) {
-    const a = huruf.indexOf(bersih[i]);
-    const b = huruf.indexOf(bersih[i + 1]);
+  for (let i = 0; i < bersih.length; i++) {
+    const c = alphabet91.indexOf(bersih[i]);
 
-    hasil.push(a * 26 + b);
+    if (c < 0) {
+      continue;
+    }
+
+    if (v < 0) {
+      v = c;
+    } else {
+      v += c * 91;
+      b |= v << n;
+      n += (v & 8191) > 88 ? 13 : 14;
+
+      while (n >= 8) {
+        hasil.push(b & 255);
+        b >>= 8;
+        n -= 8;
+      }
+
+      v = -1;
+    }
+  }
+
+  if (v >= 0) {
+    hasil.push((b | (v << n)) & 255);
   }
 
   hasil.reverse();
   return new TextDecoder().decode(new Uint8Array(hasil));
 }
 
-function testObfV1(src, enc, huruf, code) {
+function testObfV1(src, enc, code) {
   if (!code) {
     return false;
   }
 
-  return decodeV1(enc, huruf) === src;
+  return decodeBase91(enc) === src;
 }
 
 function buatObfV1(src, pakaiJunk, exeOnly) {
-  const isiSource = pakaiJunk
-    ? "--[[" + simbolAcak(24) + "]]\n" + src
-    : src;
-  const bytes = new TextEncoder().encode(isiSource);
+  const bytes = new TextEncoder().encode(src);
   const reversed = Array.from(bytes).reverse();
   const namaState = {
     n: 0,
     pakai: new Set()
   };
-  const hurufList =
-    "abcdefghijklmnopqrstuvwxyz".split("");
-
-  for (let i = hurufList.length - 1; i > 0; i--) {
-    const j = acak(0, i);
-    const t = hurufList[i];
-
-    hurufList[i] = hurufList[j];
-    hurufList[j] = t;
-  }
-
-  const huruf = hurufList.join("");
-  let encRaw = "";
-
-  for (let i = 0; i < reversed.length; i++) {
-    encRaw += huruf[Math.floor(reversed[i] / 26)];
-    encRaw += huruf[reversed[i] % 26];
-  }
-
+  const encRaw = encodeBase91(reversed);
   let enc = encRaw;
 
   if (pakaiJunk) {
@@ -248,7 +317,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
       i += ambil;
 
       if (i < encRaw.length) {
-        mixed += simbolAcak(1);
+        mixed += "'";
       }
     }
 
@@ -258,59 +327,30 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   const chunks = [];
 
   for (let i = 0; i < enc.length; i += 96) {
-    chunks.push("\"" + enc.slice(i, i + 96) + "\"");
+    const part = enc.slice(i, i + 96).replace(/"/g, "\\\"");
+
+    chunks.push("\"" + part + "\"");
   }
 
   const parts = [];
-
-  if (pakaiJunk) {
-    parts.push("--[[" + teksAcak(180) + "]]");
-  }
-
   const vData  = namaBaru(namaState);
   const vHuruf = namaBaru(namaState);
   const vOut   = namaBaru(namaState);
 
   parts.push("local " + vData + "=" + chunks.join(".."));
-  parts.push("local " + vHuruf + "=\"" + huruf + "\"");
+  parts.push(
+    "local " + vHuruf + "=\"" +
+    alphabet91.replace(/"/g, "\\\"") + "\""
+  );
   parts.push("local " + vOut + "={}");
 
-  const vJunk = namaBaru(namaState);
-
-  parts.push(
-    "local " + vJunk + "=string.gsub(\"" +
-    teksAcak(48) +
-    "\",\"[aeiou]\",\"\")"
-  );
-
   if (pakaiJunk) {
-    const v1 = namaBaru(namaState);
-    const v2 = namaBaru(namaState);
+    const vJunk = namaBaru(namaState);
 
     parts.push(
-      "do local " + v1 + "=" + acak(1000, 99999) +
-      ";local " + v2 + "=(" + v1 + "*" +
-      acak(17, 97) + ")%" + acak(997, 9973) +
-      ";if " + v2 + "==" + acak(10000, 99999) +
-      " then " + v2 + "=" + v2 + "+1 end end"
-    );
-
-    const v3 = namaBaru(namaState);
-
-    parts.push(
-      "do local " + v3 + "={" +
-      acak(10, 99) + "," +
-      acak(10, 99) + "," +
-      acak(10, 99) + "};" +
-      v3 + "[1]=" + v3 + "[1]+" + v3 + "[2] end"
-    );
-
-    const v4 = namaBaru(namaState);
-    const v5 = namaBaru(namaState);
-
-    parts.push(
-      "for " + v4 + "=1,0 do local " +
-      v5 + "=" + v4 + "*2 end"
+      "local " + vJunk + "=string.gsub(\"" +
+      teksAcak(48) +
+      "\",\"[aeiou]\",\"\")"
     );
 
     for (const p of buatJunkFuse(namaState)) {
@@ -341,8 +381,12 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   const vState  = namaBaru(namaState);
   const vClean  = namaBaru(namaState);
   const vPos    = namaBaru(namaState);
+  const vAcc    = namaBaru(namaState);
+  const vBits   = namaBaru(namaState);
   const vA      = namaBaru(namaState);
   const vB      = namaBaru(namaState);
+  const vVal    = namaBaru(namaState);
+  const vLow    = namaBaru(namaState);
   const vText   = namaBaru(namaState);
   const vEnv    = namaBaru(namaState);
   const vFn     = namaBaru(namaState);
@@ -362,16 +406,34 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     "if not " + vFn + " then " + vState + "=0 " +
     "else " + vState + "=4 end " +
     "elseif " + vState + "==1 then " +
-    vClean + "=string.gsub(" + vData + ",\"[^a-z]\",\"\");" +
+    vClean + "=string.gsub(" + vData + ",\"'\",\"\");" +
+    "local " + vAcc + "=0;" +
+    "local " + vBits + "=0;" +
     "for " + vPos + "=1,#" + vClean + ",2 do " +
     "local " + vA + "=string.find(" +
     vHuruf + ",string.sub(" +
     vClean + "," + vPos + "," + vPos + "),1,true)-1;" +
+    "if " + vPos + "+1<=#" + vClean + " then " +
     "local " + vB + "=string.find(" +
     vHuruf + ",string.sub(" +
     vClean + "," + vPos + "+1," + vPos + "+1),1,true)-1;" +
+    "local " + vVal + "=" + vA + "+" + vB + "*91;" +
+    "local " + vLow + "=" + vVal + "%8192;" +
+    vAcc + "=" + vAcc + "+" + vVal + "*(2^" + vBits + ");" +
+    "if " + vLow + ">88 then " +
+    vBits + "=" + vBits + "+13 " +
+    "else " + vBits + "=" + vBits + "+14 end;" +
+    "while " + vBits + ">=8 do " +
     vOut + "[#" + vOut + "+1]=string.char(" +
-    vA + "*26+" + vB + ") end;" +
+    vAcc + "%256);" +
+    vAcc + "=math.floor(" + vAcc + "/256);" +
+    vBits + "=" + vBits + "-8 end " +
+    "else " +
+    vAcc + "=" + vAcc + "+" + vA + "*(2^" + vBits + ");" +
+    vBits + "=" + vBits + "+7;" +
+    "if " + vBits + ">=8 then " +
+    vOut + "[#" + vOut + "+1]=string.char(" +
+    vAcc + "%256) end end end;" +
     vText + "=string.reverse(table.concat(" + vOut + "));" +
     vState + "=2 " +
     "elseif " + vState + "==4 then " +
@@ -407,7 +469,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
 
   const code = parts.join(";") + ";";
 
-  if (!testObfV1(isiSource, enc, huruf, code)) {
+  if (!testObfV1(src, enc, code)) {
     throw new Error("test obf gagal");
   }
 
@@ -502,7 +564,10 @@ function pilihVersion(item) {
   tutupVersion();
 
   if (version === "v2") {
-    setStatus("version nya v2, system nya nanti dulu");
+    setStatus(
+      "v2 nanti, system nya sama kayak v1, " +
+      "ada perubahan sedikit"
+    );
   } else {
     setStatus("version nya " + version);
   }
@@ -512,7 +577,10 @@ document.getElementById("buat").addEventListener(
   "click",
   function () {
     if (version === "v2") {
-      setStatus("v2 system nya nanti dulu, pakai v1 dulu");
+      setStatus(
+        "v2 nanti, system nya sama kayak v1, " +
+        "ada perubahan sedikit, pakai v1 dulu"
+      );
       return;
     }
 
