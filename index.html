@@ -809,13 +809,12 @@
         return { nama: vXor, code: code };
       }
 
-      function buatCFF(namaState, vXor, blokList) {
+      function buatCFF(namaState, vXor, blokList, skala) {
         const vState   = namaBaru(namaState);
         const vHandler = namaBaru(namaState);
         const vFn      = namaBaru(namaState);
         const vJunk    = namaBaru(namaState);
         const pakaiId  = new Set();
-        const ids      = [];
 
         function idBaru() {
           let id = acak(0x10000, 0xfffff);
@@ -828,41 +827,61 @@
           return id;
         }
 
-        for (let i = 0; i < blokList.length; i++) {
-          ids.push(idBaru());
+        function kodeJunkCFF() {
+          const vTmp = namaBaru(namaState);
+          const vI   = namaBaru(namaState);
+
+          return "local " + vTmp + "=string.reverse(" +
+            luaLong(teksAcak(18)) + ");" +
+            vJunk + "=(" + vJunk + "*33+#" + vTmp +
+            ")%997;" +
+            "for " + vI + "=1,24 do " +
+            vJunk + "=(" + vJunk + "*33+" + vI +
+            "+string.byte(" + vTmp + ",(" + vI +
+            "-1)%#" + vTmp + "+1))%997 end;" +
+            "if (" + vJunk + "*" + vJunk + "+" + vJunk +
+            ")%2~=0 then " + vJunk + "=" + vJunk +
+            "+1 end";
         }
 
-        const idJunk = idBaru();
-        const idFake = [idBaru(), idBaru(), idBaru()];
-        const entries = [];
+        const sequence = [];
 
         blokList.forEach(function (blok, i) {
-          let next = 0;
+          sequence.push(blok);
 
-          if (i === 0 && blokList.length > 1) {
-            next = idJunk;
-          } else if (i + 1 < blokList.length) {
-            next = ids[i + 1];
+          if (i + 1 < blokList.length && (i + 1) % 2 === 0) {
+            sequence.push(kodeJunkCFF());
           }
-
-          entries.push({ id: ids[i], code: blok, next: next });
         });
 
-        entries.push({
-          id: idJunk,
-          code:
-            vJunk + "=(" + vJunk + "*33+17)%997;" +
-            "if (" + vJunk + "*" + vJunk + "+" + vJunk +
-            ")%2~=0 then " + vJunk + "=" + vJunk + "+1 end",
-          next: ids[1]
+        const ids = sequence.map(function () {
+          return idBaru();
+        });
+        const fakeCount = 5 + Math.min(
+          7,
+          Math.floor(blokList.length / 2) +
+            Math.floor((skala || 0) / 1024)
+        );
+        const idFake = [];
+
+        for (let i = 0; i < fakeCount; i++) {
+          idFake.push(idBaru());
+        }
+
+        const entries = [];
+
+        sequence.forEach(function (blok, i) {
+          entries.push({
+            id: ids[i],
+            code: blok,
+            next: i + 1 < ids.length ? ids[i + 1] : 0
+          });
         });
 
         idFake.forEach(function (id, i) {
           entries.push({
             id: id,
-            code:
-              vJunk + "=(" + vJunk + "+" +
-              (i + 3) * 17 + ")%997",
+            code: kodeJunkCFF(),
             next: idFake[(i + 1) % idFake.length]
           });
         });
@@ -982,135 +1001,369 @@
         return hasil;
       }
 
-      function buatJunkFuse(namaState, vXor) {
+      function buatJunkFuse(namaState, vXor, jumlah, skala) {
+        const total = jumlah || 15;
+        const putaran = 12 + Math.min(
+          52, Math.floor((skala || 0) / 16)
+        );
         const parts = [];
-        const opcode = [];
-        const kodeHuruf = [];
-        const konstanta = [];
 
-        for (let i = 0; i < 18; i++) {
-          opcode.push(acak(1, 4));
+        for (let i = 0; i < total; i++) {
+          parts.push(buatSatuJunk(i % 15));
         }
-
-        for (let i = 0; i < 12; i++) {
-          kodeHuruf.push(acak(97, 122));
-        }
-
-        for (let i = 0; i < 8; i++) {
-          konstanta.push(acak(10, 999));
-        }
-
-        const vOp  = namaBaru(namaState);
-        const vH   = namaBaru(namaState);
-        const vPc  = namaBaru(namaState);
-        const vAcc = namaBaru(namaState);
-        const vX   = namaBaru(namaState);
-
-        const handler = [];
-
-        for (let i = 0; i < 4; i++) {
-          handler.push(
-            "function(" + vX + ") return ((" + vX + "+" +
-            acak(3, 97) + ")*" + acak(3, 17) + "-" +
-            acak(1, 89) + ")%997 end"
-          );
-        }
-
-        const kunciOpJunk = acak(0x40, 0xff);
-        const opcodeEnc = opcode.map(function (op) {
-          return op ^ kunciOpJunk;
-        });
-
-        parts.push(
-          "do local " + vOp + "={" + opcodeEnc.join(",") + "};" +
-          "local " + vH + "={" + handler.join(",") + "};" +
-          "local " + vPc + "=1;" +
-          "local " + vAcc + "=" +
-          xorAngka(vXor, acak(10, 999)) + ";" +
-          "while " + vPc + "<=#" + vOp + " do " +
-          vAcc + "=" + vH + "[" + vXor + "(" + vOp +
-          "[" + vPc + "]," + kunciOpJunk + ")](" +
-          vAcc + ");" +
-          vPc + "=" + vPc + "+1 end;" +
-          "if " + vAcc + "==12345 then " +
-          vAcc + "=" + vAcc + "+1 end end"
-        );
-
-        const vSeed    = namaBaru(namaState);
-        const vOpaque  = namaBaru(namaState);
-        const vEnvJunk = namaBaru(namaState);
-        const vCheck   = namaBaru(namaState);
-
-        parts.push(
-          "do local " + vSeed + "=" + acak(100, 9999) + ";" +
-          "local " + vOpaque + "=(" + vSeed + "*" + vSeed +
-          "+" + vSeed + ")%2;" +
-          "local " + vEnvJunk + "=getfenv and getfenv();" +
-          "local " + vCheck + "=0;" +
-          "if " + vEnvJunk + " then " +
-          vCheck + "=" + vCheck + "+1 end;" +
-          "if type(string.find)==[[function]] then " +
-          vCheck + "=" + vCheck + "+2 end;" +
-          "if type(table.concat)==[[function]] then " +
-          vCheck + "=" + vCheck + "+4 end;" +
-          "if " + vOpaque + "~=0 then " +
-          vCheck + "=" + vCheck + "+999 end;" +
-          "if " + vCheck + "==999 then " + vCheck + "=0 end end"
-        );
-
-        const vStateJunk = namaBaru(namaState);
-        const vAccJunk   = namaBaru(namaState);
-
-        const idJunk1 = acak(0x100, 0x1ff);
-        const idJunk2 = acak(0x200, 0x2ff);
-        const idJunk3 = acak(0x300, 0x3ff);
-        const idJunkFake = acak(0x900, 0x9ff);
-
-        parts.push(
-          "do local " + vStateJunk + "=" +
-          xorAngka(vXor, idJunk1) + ";" +
-          "local " + vAccJunk + "=0;" +
-          "while " + vStateJunk + "~=0 do " +
-          "if " + vStateJunk + "==" +
-          xorAngka(vXor, idJunk2) + " then " +
-          vAccJunk + "=(" + vAccJunk + "*3+7)%997;" +
-          vStateJunk + "=" + xorAngka(vXor, idJunk3) + " " +
-          "elseif " + vStateJunk + "==" +
-          xorAngka(vXor, idJunk1) + " then " +
-          vAccJunk + "=" + vAccJunk + "+" + acak(10, 999) + ";" +
-          vStateJunk + "=" + xorAngka(vXor, idJunk2) + " " +
-          "elseif " + vStateJunk + "==" +
-          xorAngka(vXor, idJunkFake) + " then " +
-          vAccJunk + "=" + vAccJunk + "+999;" +
-          vStateJunk + "=0 " +
-          "elseif " + vStateJunk + "==" +
-          xorAngka(vXor, idJunk3) + " then " +
-          vAccJunk + "=(" + vAccJunk + "+" + vAccJunk + ")%997;" +
-          vStateJunk + "=0 end end;" +
-          "if " + vAccJunk + "<0 then " + vAccJunk + "=0 end end"
-        );
-
-        const vConst = namaBaru(namaState);
-        const vSum   = namaBaru(namaState);
-        const vI     = namaBaru(namaState);
-        const vTxt   = namaBaru(namaState);
-
-        parts.push(
-          "do local " + vConst + "={" + konstanta.join(",") +
-          "," + luaLong(teksAcak(12)) + ",true,false};" +
-          "local " + vSum + "=0;" +
-          "for " + vI + "=1,#" + vConst + " do " +
-          "if type(" + vConst + "[" + vI + "])==[[number]] then " +
-          vSum + "=" + vSum + "+" + vConst + "[" + vI + "] end end;" +
-          "local " + vTxt + "=string.char(" +
-          angka(kodeHuruf) + ");" +
-          "if type(" + vTxt + ")==[[string]] then " +
-          vSum + "=" + vSum + "+#" + vTxt + " end;" +
-          "if " + vSum + "==123456 then " +
-          vSum + "=" + vSum + "+1 end end"
-        );
 
         return parts;
+
+        function buatSatuJunk(jenis) {
+          if (jenis === 0) {
+            const opcode = [];
+            const handler = [];
+            const vOp  = namaBaru(namaState);
+            const vH   = namaBaru(namaState);
+            const vPc  = namaBaru(namaState);
+            const vAcc = namaBaru(namaState);
+            const vX   = namaBaru(namaState);
+            const kunci = acak(0x40, 0xff);
+
+            for (let i = 0; i < putaran + 6; i++) {
+              opcode.push((acak(1, 4) ^ kunci));
+            }
+
+            for (let i = 0; i < 4; i++) {
+              handler.push(
+                "function(" + vX + ") return ((" + vX +
+                "+" + acak(3, 97) + ")*" + acak(3, 17) +
+                "-" + acak(1, 89) + ")%997 end"
+              );
+            }
+
+            return "do local " + vOp + "={" +
+              opcode.join(",") + "};" +
+              "local " + vH + "={" + handler.join(",") +
+              "};" +
+              "local " + vPc + "=1;" +
+              "local " + vAcc + "=" +
+              xorAngka(vXor, acak(10, 999)) + ";" +
+              "while " + vPc + "<=#" + vOp + " do " +
+              vAcc + "=" + vH + "[" + vXor + "(" + vOp +
+              "[" + vPc + "]," + kunci + ")](" +
+              vAcc + ");" +
+              vPc + "=" + vPc + "+1 end;" +
+              "if " + vAcc + "==12345 then " +
+              vAcc + "=" + vAcc + "+1 end end";
+          }
+
+          if (jenis === 1) {
+            const vSeed   = namaBaru(namaState);
+            const vOpaque = namaBaru(namaState);
+            const vEnv    = namaBaru(namaState);
+            const vCheck  = namaBaru(namaState);
+
+            return "do local " + vSeed + "=" +
+              acak(100, 9999) + ";" +
+              "local " + vOpaque + "=(" + vSeed + "*" +
+              vSeed + "+" + vSeed + ")%2;" +
+              "local " + vEnv + "=getfenv and getfenv();" +
+              "local " + vCheck + "=0;" +
+              "if " + vEnv + " then " +
+              vCheck + "=" + vCheck + "+1 end;" +
+              "if type(string.find)==[[function]] then " +
+              vCheck + "=" + vCheck + "+2 end;" +
+              "if type(table.concat)==[[function]] then " +
+              vCheck + "=" + vCheck + "+4 end;" +
+              "if type(math.floor)==[[function]] then " +
+              vCheck + "=" + vCheck + "+8 end;" +
+              "if type(coroutine.create)==[[function]] " +
+              "then " + vCheck + "=" + vCheck + "+16 end;" +
+              "if " + vOpaque + "~=0 then " +
+              vCheck + "=" + vCheck + "+999 end;" +
+              "if " + vCheck + "==999 then " +
+              vCheck + "=0 end end";
+          }
+
+          if (jenis === 2) {
+            const vState = namaBaru(namaState);
+            const vAcc   = namaBaru(namaState);
+            const id1 = acak(0x100, 0x1ff);
+            const id2 = acak(0x200, 0x2ff);
+            const id3 = acak(0x300, 0x3ff);
+            const idFake = acak(0x900, 0x9ff);
+
+            return "do local " + vState + "=" +
+              xorAngka(vXor, id1) + ";" +
+              "local " + vAcc + "=0;" +
+              "while " + vState + "~=0 do " +
+              "if " + vState + "==" +
+              xorAngka(vXor, id2) + " then " +
+              vAcc + "=(" + vAcc + "*3+7)%997;" +
+              vState + "=" + xorAngka(vXor, id3) + " " +
+              "elseif " + vState + "==" +
+              xorAngka(vXor, id1) + " then " +
+              vAcc + "=" + vAcc + "+" + acak(10, 999) +
+              ";" +
+              vState + "=" + xorAngka(vXor, id2) + " " +
+              "elseif " + vState + "==" +
+              xorAngka(vXor, idFake) + " then " +
+              vAcc + "=" + vAcc + "+999;" +
+              vState + "=0 " +
+              "elseif " + vState + "==" +
+              xorAngka(vXor, id3) + " then " +
+              vAcc + "=(" + vAcc + "+" + vAcc +
+              ")%997;" +
+              vState + "=0 end end;" +
+              "if " + vAcc + "<0 then " + vAcc +
+              "=0 end end";
+          }
+
+          if (jenis === 3) {
+            const konstanta = [];
+            const kodeHuruf = [];
+            const vConst = namaBaru(namaState);
+            const vSum   = namaBaru(namaState);
+            const vI     = namaBaru(namaState);
+            const vTxt   = namaBaru(namaState);
+
+            for (let i = 0; i < 12; i++) {
+              konstanta.push(acak(10, 999));
+            }
+
+            for (let i = 0; i < 16; i++) {
+              kodeHuruf.push(acak(97, 122));
+            }
+
+            return "do local " + vConst + "={" +
+              konstanta.join(",") + "," +
+              luaLong(teksAcak(16)) + ",true,false};" +
+              "local " + vSum + "=0;" +
+              "for " + vI + "=1,#" + vConst + " do " +
+              "if type(" + vConst + "[" + vI +
+              "])==[[number]] then " +
+              vSum + "=" + vSum + "+" + vConst +
+              "[" + vI + "] end end;" +
+              "local " + vTxt + "=string.char(" +
+              angka(kodeHuruf) + ");" +
+              "if type(" + vTxt + ")==[[string]] then " +
+              vSum + "=" + vSum + "+#" + vTxt + " end;" +
+              "if " + vSum + "==123456 then " +
+              vSum + "=" + vSum + "+1 end end";
+          }
+
+          if (jenis === 4) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vC = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+            const vE = namaBaru(namaState);
+
+            return "do local " + vA + "=" +
+              luaLong(teksAcak(32)) + ";" +
+              "local " + vB + "=string.reverse(" +
+              vA + ");" +
+              "local " + vC + "=0;" +
+              "for " + vI + "=1,#" + vB + " do " +
+              vC + "=(" + vC + "*33+string.byte(" +
+              vB + "," + vI + "))%997 end;" +
+              "local " + vE + "=string.sub(" + vB +
+              ",2,9);" +
+              "if string.find(" + vA + "," + vE +
+              ",1,true) then " + vC + "=" + vC +
+              "+1 end;" +
+              "if " + vC + "==12345 then " + vC +
+              "=0 end end";
+          }
+
+          if (jenis === 5) {
+            const nilai = [];
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            for (let i = 0; i < 16; i++) {
+              nilai.push(acak(10, 999));
+            }
+
+            return "do local " + vA + "={" +
+              nilai.join(",") + "};" +
+              "local " + vB + "=0;" +
+              "table.sort(" + vA + ");" +
+              "for " + vI + "=1,#" + vA + " do " +
+              vB + "=(" + vB + "+" + vA + "[" + vI +
+              "]*" + vI + ")%997 end;" +
+              "table.insert(" + vA + "," + vB + ");" +
+              "table.remove(" + vA + ",1);" +
+              "if #" + vA + "==0 then " + vB +
+              "=0 end end";
+          }
+
+          if (jenis === 6) {
+            const vA = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            return "do local " + vA + "=" +
+              xorAngka(vXor, acak(10, 999)) + ";" +
+              "for " + vI + "=1," + putaran + " do " +
+              vA + "=(" + vA +
+              "+math.floor(math.abs(math.sin(" + vI +
+              ")*100)+math.abs(math.cos(" + vI +
+              "*2)*100)))%997 end;" +
+              "if " + vA + "<0 then " + vA +
+              "=0 end end";
+          }
+
+          if (jenis === 7) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vC = namaBaru(namaState);
+            const vD = namaBaru(namaState);
+            const vE = namaBaru(namaState);
+            const vF = namaBaru(namaState);
+            const vG = namaBaru(namaState);
+
+            return "do local " + vA +
+              "=coroutine.create(function(" + vB + ") " +
+              "local " + vC + "=" + vB + "+" +
+              acak(10, 999) + ";" +
+              "coroutine.yield(" + vC + ");" +
+              "return " + vC + "*2 end);" +
+              "local " + vD + "," + vE +
+              "=coroutine.resume(" + vA + "," +
+              acak(10, 999) + ");" +
+              "local " + vF + "," + vG +
+              "=coroutine.resume(" + vA + ");" +
+              "if not " + vD + " or not " + vF +
+              " then " + vE + "=0;" + vG + "=0 end end";
+          }
+
+          if (jenis === 8) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            return "do local " + vA + "=0;" +
+              "if buffer and buffer.create then " +
+              "local " + vB + "=buffer.create(16);" +
+              "buffer.writeu8(" + vB + ",0,65);" +
+              "buffer.writeu8(" + vB + ",1,66);" +
+              vA + "=buffer.readu8(" + vB + ",0)+" +
+              "buffer.readu8(" + vB + ",1) " +
+              "else for " + vI + "=1," + putaran +
+              " do " + vA + "=(" + vA + "+" + vI +
+              "*7)%997 end end;" +
+              "if " + vA + "==9999 then " + vA +
+              "=0 end end";
+          }
+
+          if (jenis === 9) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vC = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            return "do local " + vA + "=" +
+              luaLong(teksAcak(24)) + ";" +
+              "local " + vB + "=#" + vA + ";" +
+              "if utf8 and utf8.len then " +
+              vB + "=utf8.len(" + vA + ") or " + vB +
+              " end;" +
+              "local " + vC + "=0;" +
+              "for " + vI + "=1," + vB + " do " +
+              vC + "=(" + vC + "+" + vI +
+              "*11)%997 end;" +
+              "if " + vC + "==8888 then " + vC +
+              "=0 end end";
+          }
+
+          if (jenis === 10) {
+            const vA = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            return "do local " + vA + "=" +
+              xorAngka(vXor, acak(100, 9999)) + ";" +
+              "for " + vI + "=1," + putaran + " do " +
+              vA + "=" + vXor + "(" + vA + "," + vI +
+              "*37+" + acak(10, 999) + ")%997 end;" +
+              "if " + vA + "==7777 then " + vA +
+              "=0 end end";
+          }
+
+          if (jenis === 11) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vC = namaBaru(namaState);
+            const vD = namaBaru(namaState);
+            const vE = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            return "do local " + vA + "={" +
+              acak(10, 999) + "," + acak(10, 999) +
+              "," + acak(10, 999) + "," +
+              acak(10, 999) + "};" +
+              "local " + vB + "=" + vA + ";" +
+              "local " + vC + "=" + vB + ";" +
+              "local " + vD + "=" + vC + ";" +
+              vC + "[1]=" + vD + "[1]+" +
+              acak(10, 999) + ";" +
+              "local " + vE + "=0;" +
+              "for " + vI + "=1,#" + vD + " do " +
+              vE + "=" + vE + "+" + vD + "[" + vI +
+              "] end;" +
+              "if " + vE + "==6666 then " + vE +
+              "=0 end end";
+          }
+
+          if (jenis === 12) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vC = namaBaru(namaState);
+            const vD = namaBaru(namaState);
+            const vE = namaBaru(namaState);
+            const vI = namaBaru(namaState);
+
+            return "do local " + vA + "=function(" +
+              vB + ") return function(" + vC +
+              ") return (" + vB + "+" + vC +
+              "*3)%997 end end;" +
+              "local " + vD + "=" + vA + "(" +
+              acak(10, 999) + ");" +
+              "local " + vE + "=0;" +
+              "for " + vI + "=1," + putaran + " do " +
+              vE + "=" + vD + "(" + vE + "+" + vI +
+              ") end;" +
+              "if " + vE + "==5555 then " + vE +
+              "=0 end end";
+          }
+
+          if (jenis === 13) {
+            const vA = namaBaru(namaState);
+            const vB = namaBaru(namaState);
+            const vC = namaBaru(namaState);
+            const vD = namaBaru(namaState);
+
+            return "do local " + vA +
+              "=setmetatable({v=" + acak(10, 999) +
+              "},{__index=function(" + vB + "," + vC +
+              ") return #" + vC + "*7 end});" +
+              "local " + vD + "=" + vA + ".v+" + vA +
+              ".abc;" +
+              "if " + vD + "==4444 then " + vD +
+              "=0 end end";
+          }
+
+          const vA = namaBaru(namaState);
+          const vB = namaBaru(namaState);
+          const vI = namaBaru(namaState);
+
+          return "do local " + vA + "=0;" +
+            "local " + vB + "=0;" +
+            "repeat " + vB + "=" + vB + "+1;" +
+            "for " + vI + "=1,8 do " +
+            vA + "=(" + vA + "+" + vB + "*" + vI +
+            ")%997 end until " + vB + ">=8;" +
+            "while " + vA + ">900 do " +
+            vA + "=" + vA + "-100 end;" +
+            "if " + vA + "==3333 then " + vA +
+            "=0 end end";
+        }
       }
 
       function encodeBase91(bytes) {
@@ -1262,12 +1515,6 @@
           return n ^ kunciIndex;
         });
 
-        const chunks = [];
-
-        for (let i = 0; i < enc.length; i += 96) {
-          chunks.push(luaLong(enc.slice(i, i + 96)));
-        }
-
         const xor = buatXor(namaState);
         const vXor = xor.nama;
         const vData  = namaBaru(namaState);
@@ -1293,15 +1540,18 @@
         const vArgs   = namaBaru(namaState);
         const vRet    = namaBaru(namaState);
 
-        const blokInit = [
-          vData + "=" + chunks.join(".."),
+        const blokData = [
+          vData + "=" + luaLong(enc),
           vHuruf + "=" + luaLong(usedAlphabet),
           vIndex + "={" + usedIndexEnc.join(",") + "}",
           "for " + vPos + "=1,#" + vIndex + " do " +
             vIndex + "[" + vPos + "]=" + vXor + "(" +
             vIndex + "[" + vPos + "]," + kunciIndex +
             ") end",
-          vOut + "={}",
+          vOut + "={}"
+        ].join(";");
+
+        const blokProxy = [
           vDataProxy1 + "=" + vData,
           vDataProxy2 + "=" + vDataProxy1,
           vHurufProxy1 + "=" + vHuruf,
@@ -1316,48 +1566,50 @@
           vText + "=[[]]"
         ].join(";");
 
-        const blokJunkExe = [];
+        const jumlahJunk = 15 + Math.min(
+          15, Math.floor(bytes.length / 1024)
+        );
+        const grupJunk = [];
 
         if (pakaiJunk) {
           const vJunk = namaBaru(namaState);
-
-          blokJunkExe.push(
-            "local " + vJunk + "=string.gsub(" +
-            luaLong(teksAcak(48)) +
-            "," + luaLong("[aeiou]") + ",[[]])"
+          const junkList = buatJunkFuse(
+            namaState, vXor, jumlahJunk, bytes.length
           );
 
-          for (const p of buatJunkFuse(namaState, vXor)) {
-            blokJunkExe.push(p);
+          junkList[0] =
+            "local " + vJunk + "=string.gsub(" +
+            luaLong(teksAcak(48)) +
+            "," + luaLong("[aeiou]") + ",[[]]);" +
+            junkList[0];
+
+          for (let i = 0; i < junkList.length; i += 3) {
+            grupJunk.push(
+              junkList.slice(i, i + 3).join(";")
+            );
           }
         }
+
+        let blokExe = vClean + "=" + vClean;
 
         if (exeOnly) {
           const vGame = namaBaru(namaState);
           const vSvc  = namaBaru(namaState);
 
-          blokJunkExe.push("local " + vGame + "=game");
-          blokJunkExe.push(
-            "if not " + vGame + " then return 0 end"
-          );
-          blokJunkExe.push(
+          blokExe = [
+            "local " + vGame + "=game",
+            "if not " + vGame + " then return 0 end",
             "local " + vSvc + "=" + vGame +
-            "[string.char(" +
-            angka([71, 101, 116, 83, 101, 114, 118, 105, 99, 101]) +
-            ")]"
-          );
-          blokJunkExe.push(
-            "if not " + vSvc + " then return 0 end"
-          );
-          blokJunkExe.push(
+              "[string.char(" +
+              angka([
+                71, 101, 116, 83, 101,
+                114, 118, 105, 99, 101
+              ]) + ")]",
+            "if not " + vSvc + " then return 0 end",
             vSvc + "(" + vGame + ",string.char(" +
-            angka([80, 108, 97, 121, 101, 114, 115]) +
-            "))"
-          );
-        }
-
-        if (blokJunkExe.length === 0) {
-          blokJunkExe.push(vClean + "=" + vClean);
+              angka([80, 108, 97, 121, 101, 114, 115]) +
+              "))"
+          ].join(";");
         }
 
         const vAcc  = namaBaru(namaState);
@@ -1428,10 +1680,12 @@
           vFn + "=" + vFn + " or load;" +
           "loadstring=loadstring or " + vFn;
 
-        const blokRun =
+        const blokLoad =
           "if not " + vFn + " then return 0 end;" +
           vRun + "=" + vFn + "(" + vText + ");" +
-          "if not " + vRun + " then return 0 end;" +
+          "if not " + vRun + " then return 0 end";
+
+        const blokRun =
           vRet + "=table.pack(" + vRun +
           "((table.unpack or unpack)(" +
           vArgs + ",1," + vArgs + ".n)))";
@@ -1457,13 +1711,33 @@
         parts.push(
           "local " + [vEnv, vFn, vGen, vRun, vRet].join(",")
         );
-        parts.push(buatCFF(namaState, vXor, [
-          blokInit,
-          blokJunkExe.join(";"),
-          blokDecode,
-          blokEnv,
-          blokRun
-        ]));
+        const blokList = [blokData, blokProxy];
+        const tengahJunk = Math.ceil(grupJunk.length / 2);
+
+        grupJunk.slice(0, tengahJunk).forEach(
+          function (grup) {
+            blokList.push(grup);
+          }
+        );
+
+        if (exeOnly) {
+          blokList.push(blokExe);
+        }
+
+        blokList.push(blokDecode);
+
+        grupJunk.slice(tengahJunk).forEach(
+          function (grup) {
+            blokList.push(grup);
+          }
+        );
+
+        blokList.push(blokEnv);
+        blokList.push(blokLoad);
+        blokList.push(blokRun);
+        parts.push(buatCFF(
+          namaState, vXor, blokList, bytes.length
+        ));
         parts.push(
           "if " + vRet + " then return " +
           "(table.unpack or unpack)(" +
@@ -1566,8 +1840,8 @@
 
         const chunks = [];
 
-        for (let i = 0; i < enc.length; i += 24) {
-          chunks.push(enc.slice(i, i + 24));
+        for (let i = 0; i < enc.length; i += 96) {
+          chunks.push(enc.slice(i, i + 96));
         }
 
         const namaOpcode = [
@@ -1610,7 +1884,7 @@
             b: 5
           });
 
-          if ((i + 1) % 3 === 0) {
+          if ((i + 1) % 2 === 0) {
             logical.push({
               op: opcode.fake,
               a: acak(10, 999),
@@ -1728,13 +2002,16 @@
           return "{" + chunk.join(",") + "}";
         }).join(",");
 
-        const blokInit = [
+        const blokArray = [
           vR + "={}",
           vOp + "={" + opEnc.join(",") + "}",
           vA + "={" + aEnc.join(",") + "}",
           vB + "={" + bEnc.join(",") + "}",
           vN + "={" + nEnc.join(",") + "}",
-          vChunk + "={" + chunkText + "}",
+          vChunk + "={" + chunkText + "}"
+        ].join(";");
+
+        const blokDecodeArray = [
           "for " + vI + "=1,#" + vOp + " do " +
             vOp + "[" + vI + "]=" + vXor + "(" +
             vOp + "[" + vI + "]," + kunciOp + ");" +
@@ -1748,7 +2025,10 @@
             "for " + vJ + "=1,#" + vChunk + "[" + vI +
             "] do " + vChunk + "[" + vI + "][" + vJ +
             "]=" + vXor + "(" + vChunk + "[" + vI +
-            "][" + vJ + "]," + kunciChunk + ") end end",
+            "][" + vJ + "]," + kunciChunk + ") end end"
+        ].join(";");
+
+        const blokSeed = [
           vKey + "={}",
           vDomain + "=" + luaLong(domainWeb),
           vHash + "=5381",
@@ -1799,7 +2079,7 @@
           vA + "[" + vPc + "]];" +
           "local " + vOut + "={};" +
           "local " + vBase + "=(" +
-          vA + "[" + vPc + "]-1)*24;" +
+          vA + "[" + vPc + "]-1)*96;" +
           "for " + vI + "=1,#" + vIsi + " do " +
           "local " + vPos + "=" + vBase + "+" + vI + ";" +
           "local " + vK + "=" + vKey + "[(" +
@@ -1873,11 +2153,42 @@
             vPc, vI, vJ, vRet
           ].join(",")
         );
-        parts.push(buatCFF(namaState, vXor, [
-          blokInit,
-          blokCheck,
-          blokPc
-        ]));
+        const jumlahJunkVM = 15 + Math.min(
+          15, Math.floor(bytes.length / 1024)
+        );
+        const junkListVM = buatJunkFuse(
+          namaState, vXor, jumlahJunkVM, bytes.length
+        );
+        const grupJunkVM = [];
+
+        for (let i = 0; i < junkListVM.length; i += 3) {
+          grupJunkVM.push(
+            junkListVM.slice(i, i + 3).join(";")
+          );
+        }
+
+        const blokListVM = [
+          blokArray, blokDecodeArray, blokSeed
+        ];
+        const tengahJunkVM = Math.ceil(
+          grupJunkVM.length / 2
+        );
+
+        grupJunkVM.slice(0, tengahJunkVM).forEach(
+          function (grup) {
+            blokListVM.push(grup);
+          }
+        );
+        blokListVM.push(blokCheck);
+        grupJunkVM.slice(tengahJunkVM).forEach(
+          function (grup) {
+            blokListVM.push(grup);
+          }
+        );
+        blokListVM.push(blokPc);
+        parts.push(buatCFF(
+          namaState, vXor, blokListVM, bytes.length
+        ));
         parts.push(
           "if " + vRet + " then return " +
           "(table.unpack or unpack)(" +
@@ -1917,7 +2228,7 @@
         const url = "https://" + domainWeb +
           "/api/session?id=" + buildId;
 
-        const blokFetch = [
+        const blokFetchGame = [
           vUrl + "=" + luaLong(url),
           vRes + "=nil",
           "if game and game.HttpGet then " +
@@ -1925,14 +2236,20 @@
             "=pcall(function() return game:HttpGet(" +
             vUrl + ") end);" +
             "if " + vOk + " then " +
-            vRes + "=" + vData + " end end",
+            vRes + "=" + vData + " end end"
+        ].join(";");
+
+        const blokFetchRequest = [
           "if not " + vRes + " and request then " +
             "local " + vOk + "," + vData +
             "=pcall(function() return request({Url=" +
             vUrl + ",Method=[[GET]]}) end);" +
             "if " + vOk + " and " + vData + " then " +
             vRes + "=" + vData + ".Body or " +
-            vData + ".body end end",
+            vData + ".body end end"
+        ].join(";");
+
+        const blokFetchHttp = [
           "if not " + vRes + " and HttpGet then " +
             "local " + vOk + "," + vData +
             "=pcall(function() return HttpGet(" +
@@ -1973,7 +2290,10 @@
             vStream + "=(" + vStream + "*33+" +
             vByte + "+" + vK + ")%256;" +
             vOut + "[#" + vOut + "+1]=string.char(" +
-            vChar + ") end",
+            vChar + ") end"
+        ].join(";");
+
+        const blokLoad = [
           vFn + "=(loadstring or load)(table.concat(" +
             vOut + "))",
           "if not " + vFn + " then return 0 end"
@@ -1997,11 +2317,46 @@
         parts.push(
           "local " + [vOut, vPos, vFn, vRet].join(",")
         );
-        parts.push(buatCFF(namaState, vXor, [
-          blokFetch,
-          blokDecrypt,
-          blokRun
-        ]));
+        const junkListLoader = buatJunkFuse(
+          namaState, vXor, 15, 512
+        );
+        const grupJunkLoader = [];
+
+        for (
+          let i = 0;
+          i < junkListLoader.length;
+          i += 3
+        ) {
+          grupJunkLoader.push(
+            junkListLoader.slice(i, i + 3).join(";")
+          );
+        }
+
+        const blokListLoader = [
+          blokFetchGame,
+          blokFetchRequest,
+          blokFetchHttp
+        ];
+        const tengahJunkLoader = Math.ceil(
+          grupJunkLoader.length / 2
+        );
+
+        grupJunkLoader.slice(0, tengahJunkLoader).forEach(
+          function (grup) {
+            blokListLoader.push(grup);
+          }
+        );
+        blokListLoader.push(blokDecrypt);
+        grupJunkLoader.slice(tengahJunkLoader).forEach(
+          function (grup) {
+            blokListLoader.push(grup);
+          }
+        );
+        blokListLoader.push(blokLoad);
+        blokListLoader.push(blokRun);
+        parts.push(buatCFF(
+          namaState, vXor, blokListLoader, 512
+        ));
         parts.push(
           "if " + vRet + " then return " +
           "(table.unpack or unpack)(" +
