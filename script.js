@@ -15,7 +15,7 @@ const versionMenu     = document.getElementById("versionMenu");
 const versionValue    = document.getElementById("versionValue");
 const versionItems    = document.querySelectorAll("[data-version]");
 
-let version = "v3";
+let version = "v4";
 
 const domainWeb = "luaushield-obf.vercel.app";
 
@@ -149,7 +149,10 @@ const warnCode = {
   "vm register rusak": 713,
   "vm error": 714,
   "vm kesehatan": 715,
-  "anti hook": 801
+  "anti hook": 801,
+  "guardian tolak": 901,
+  "vkey ga ada": 902,
+  "vkey kepake": 903
 };
 
 function kodeWarn(system) {
@@ -1457,7 +1460,7 @@ function decryptVM(enc, key) {
   return hasil;
 }
 
-function buatVM(src, stateArg, freezeKey) {
+function buatVM(src, stateArg, freezeKey, guardian) {
   freezeKey = freezeKey || teksAcak(18);
   const bytes = Array.from(new TextEncoder().encode(src));
   const seed = randomSeed();
@@ -1609,7 +1612,9 @@ function buatVM(src, stateArg, freezeKey) {
   const share1 = acak(0, 65535);
   const share2 = acak(0, 65535);
   const combined = share1 * 65536 + share2;
-  const share3 = (combined ^ target) >>> 0;
+  const share3Raw = (combined ^ target) >>> 0;
+  const share3 = guardian ?
+    (share3Raw ^ guardian.share) >>> 0 : share3Raw;
 
   const namaState = {
     n: 0,
@@ -1650,6 +1655,8 @@ function buatVM(src, stateArg, freezeKey) {
   const vErrVM = namaBaru(namaState);
   const vGenFreeze = namaBaru(namaState);
   const vFreezeTbl = namaBaru(namaState);
+  const vGenAccess = namaBaru(namaState);
+  const vAccess = namaBaru(namaState);
 
   const chunkText = chunkEnc.map(function (chunk) {
     return "{" + chunk.join(",") + "}";
@@ -1701,8 +1708,29 @@ function buatVM(src, stateArg, freezeKey) {
     "for " + vI + "=1,#" + vDomain + " do " +
       vHash + "=(" + vHash + "*33+string.byte(" +
       vDomain + "," + vI + "))%4294967296 end",
+    guardian ?
+      "local " + vGenAccess +
+      "=(getgenv and getgenv()) or _G;" +
+      "local " + vAccess + "=" + vGenAccess +
+      " and " + vGenAccess + "[ " +
+      luaLong(guardian.keyName) + " ];" +
+      "if type(" + vAccess +
+      ")~=[[table]] then return " +
+      vRem + "(902) end;" +
+      "if " + vAccess + ".used then return " +
+      vRem + "(903) end;" +
+      "if type(" + vAccess +
+      ".key)~=[[number]] then return " +
+      vRem + "(902) end;" +
+      vAccess + ".used=true;" +
+      vGenAccess + "[ " +
+      luaLong(guardian.keyName) + " ]=nil" :
+      vHash + "=" + vHash,
     vSeed + "=" + vXor + "(" +
       share1 + "*65536+" + share2 + "," + share3 + ")",
+    guardian ?
+      vSeed + "=" + vXor + "(" + vSeed + "," +
+      vAccess + ".key)" : vHash + "=" + vHash,
     vSeed + "=(" + vSeed + "+" + vHash +
       ")%4294967296",
     vState + "=" + vSeed,
@@ -1996,8 +2024,136 @@ function buatVM(src, stateArg, freezeKey) {
   return ubahNumberHex(parts.join(";") + ";");
 }
 
+function buatGuardian(
+  guardian, namaState, vXor, vGen, vState
+) {
+  const uncList = [
+    "identifyexecutor", "getgenv", "getrenv",
+    "gethui", "getreg", "getgc", "getinstances",
+    "getnilinstances", "getscripts",
+    "getloadedmodules", "getconnections",
+    "getcallingscript", "gethiddenproperty",
+    "sethiddenproperty", "isscriptable",
+    "setscriptable", "getthreadidentity",
+    "setthreadidentity", "getnamecallmethod",
+    "setnamecallmethod", "hookfunction",
+    "hookmetamethod", "newcclosure", "checkcaller",
+    "cloneref", "compareinstances", "islclosure",
+    "iscclosure", "fireclickdetector",
+    "fireproximityprompt", "firetouchinterest",
+    "getcustomasset", "readfile", "writefile",
+    "isfile", "listfiles", "makefolder",
+    "setclipboard", "queue_on_teleport", "loadstring"
+  ];
+  const suncList = [
+    "gethui", "getgenv", "getrenv", "getsenv",
+    "getreg", "getgc", "getinstances",
+    "getnilinstances", "getscripts",
+    "getloadedmodules", "getconnections",
+    "getcallingscript", "gethiddenproperty",
+    "sethiddenproperty", "hookfunction",
+    "hookmetamethod", "newcclosure", "checkcaller",
+    "cloneref", "compareinstances"
+  ];
+  const allowList = [
+    "solara", "xeno", "velocity", "swift", "bunni",
+    "awp", "krnl", "fluxus", "synapse", "scriptware",
+    "script-ware", "sentinel", "evon", "argon",
+    "wave", "potassium", "seliware", "volt",
+    "ronix", "cryptic"
+  ];
+
+  function luaList(list) {
+    return "{" + list.map(function (nama) {
+      return luaLong(nama);
+    }).join(",") + "}";
+  }
+
+  const vExeName = namaBaru(namaState);
+  const vOkId = namaBaru(namaState);
+  const vNamaId = namaBaru(namaState);
+  const vUncList = namaBaru(namaState);
+  const vSuncList = namaBaru(namaState);
+  const vAllowList = namaBaru(namaState);
+  const vHitung = namaBaru(namaState);
+  const vList = namaBaru(namaState);
+  const vAda = namaBaru(namaState);
+  const vNamaFn = namaBaru(namaState);
+  const vFnCek = namaBaru(namaState);
+  const vSkorUnc = namaBaru(namaState);
+  const vSkorSunc = namaBaru(namaState);
+  const vExeLower = namaBaru(namaState);
+  const vAllow = namaBaru(namaState);
+  const vLolos = namaBaru(namaState);
+  const vVkey = namaBaru(namaState);
+  const vI = namaBaru(namaState);
+
+  return "local " + vExeName + "=[[]];" +
+    "if type(identifyexecutor)==[[function]] then " +
+    "local " + vOkId + "," + vNamaId +
+    "=pcall(identifyexecutor);" +
+    "if " + vOkId + " and type(" + vNamaId +
+    ")==[[string]] then " + vExeName + "=" +
+    vNamaId + " end end;" +
+    "if " + vExeName + "==[[]] and " +
+    "type(getexecutorname)==[[function]] then " +
+    "local " + vOkId + "," + vNamaId +
+    "=pcall(getexecutorname);" +
+    "if " + vOkId + " and type(" + vNamaId +
+    ")==[[string]] then " + vExeName + "=" +
+    vNamaId + " end end;" +
+    "local " + vUncList + "=" + luaList(uncList) + ";" +
+    "local " + vSuncList + "=" +
+    luaList(suncList) + ";" +
+    "local " + vAllowList + "=" +
+    luaList(allowList) + ";" +
+    "local " + vHitung + "=function(" + vList + ") " +
+    "local " + vAda + "=0;" +
+    "for " + vI + "=1,#" + vList + " do " +
+    "local " + vNamaFn + "=" + vList +
+    "[" + vI + "];" +
+    "local " + vFnCek + "=(" + vGen + " and " +
+    vGen + "[" + vNamaFn + "]) or _G[" +
+    vNamaFn + "];" +
+    "if type(" + vFnCek +
+    ")==[[function]] then " + vAda + "=" +
+    vAda + "+1 end end;" +
+    "return math.floor(" + vAda + "*100/#" +
+    vList + ") end;" +
+    "local " + vSkorUnc + "=" + vHitung +
+    "(" + vUncList + ");" +
+    "local " + vSkorSunc + "=" + vHitung +
+    "(" + vSuncList + ");" +
+    "local " + vExeLower + "=string.lower(" +
+    vExeName + ");" +
+    "local " + vAllow + "=false;" +
+    "for " + vI + "=1,#" + vAllowList + " do " +
+    "if string.find(" + vExeLower + "," +
+    vAllowList + "[" + vI + "],1,true) then " +
+    vAllow + "=true end end;" +
+    "local " + vLolos + "=(" + vSkorUnc +
+    ">=90 and " + vSkorSunc + ">=90) or (" +
+    vAllow + " and " + vSkorUnc + ">=85 and " +
+    vSkorSunc + ">=85);" +
+    "if not " + vLolos + " then " +
+    kodeWarn("guardian tolak") + ";return 0 end;" +
+    "local " + vVkey + "=5381;" +
+    "for " + vI + "=1,#" + vExeLower + " do " +
+    vVkey + "=(" + vVkey + "*33+string.byte(" +
+    vExeLower + "," + vI + "))%4294967296 end;" +
+    vVkey + "=(" + vVkey + "*33+" + vSkorUnc +
+    "*100+" + vSkorSunc + ")%4294967296;" +
+    vState + ".vkey=" + vVkey + ";" +
+    vState + ".unc=" + vSkorUnc + ";" +
+    vState + ".sunc=" + vSkorSunc + ";" +
+    "if " + vGen + " then " + vGen + "[ " +
+    luaLong(guardian.keyName) + " ]={key=" +
+    xorAngka(vXor, guardian.share) + ",vkey=" +
+    vVkey + ",used=false} end;";
+}
+
 function buatLoaderVM(
-  buildId, secretHash, pakaiState, freezeKey
+  buildId, secretHash, pakaiState, freezeKey, guardian
 ) {
   freezeKey = freezeKey || teksAcak(18);
   const namaState = {
@@ -2053,6 +2209,7 @@ function buatLoaderVM(
   const vSpawn = namaBaru(namaState);
   const vMulaiFreeze = namaBaru(namaState);
   const vDeadline = namaBaru(namaState);
+  const vSudahUnfreeze = namaBaru(namaState);
 
   const share1 = randomSeed();
   const share2 = (secretHash ^ share1) >>> 0;
@@ -2071,6 +2228,10 @@ function buatLoaderVM(
     "islclosure(" + vHg0 + ") then " +
     kodeWarn("anti hook") + ";return 0 end;" +
 
+    (guardian ?
+      buatGuardian(
+        guardian, namaState, vXor, vGenFreeze, vState
+      ) : "") +
     "local " + vAntiFn + "=function() " +
     "if (loadstring or load)~=" + vLs0 +
     " then return false end;" +
@@ -2249,6 +2410,7 @@ function buatLoaderVM(
 
   const blokFreezeCycle =
     "local " + vMulaiFreeze + "=os.clock();" +
+    "local " + vSudahUnfreeze + "=false;" +
     "while not " + vFreezeState +
     ".done and os.clock()-" + vMulaiFreeze +
     "<15 do " +
@@ -2256,8 +2418,13 @@ function buatLoaderVM(
     "while os.clock()<" + vDeadline +
     " do end;" +
     "if not " + vFreezeState + ".done then " +
+    "if not " + vSudahUnfreeze + " then " +
+    vSudahUnfreeze + "=true;" +
     "if task and task.wait then task.wait(0.2) " +
     "elseif wait then wait(0.2) " +
+    "else break end " +
+    "elseif task and task.wait then task.wait() " +
+    "elseif wait then wait() " +
     "else break end end end";
 
   const blokFreeze =
@@ -2334,9 +2501,26 @@ function buatLoaderVM(
   return ubahNumberHex(parts.join(";") + ";");
 }
 
-async function buatObfV2(src, pakaiJunk, exeOnly, pakaiState) {
+async function buatObfV2(
+  src, pakaiJunk, exeOnly, pakaiState, opsi
+) {
   const freezeKey = teksAcak(18);
-  const vmCode = buatVM(src, pakaiState, freezeKey);
+  let guardian = null;
+  let vmCode = null;
+
+  if (opsi && opsi.doubleVM) {
+    const vm1Code = buatVM(src, pakaiState, freezeKey);
+
+    guardian = {
+      keyName: teksAcak(18),
+      share: randomSeed()
+    };
+    vmCode = buatVM(
+      vm1Code, pakaiState, teksAcak(18), guardian
+    );
+  } else {
+    vmCode = buatVM(src, pakaiState, freezeKey);
+  }
   const jumlahPart = Math.max(
     3,
     Math.min(4, Math.ceil(vmCode.length / 60000))
@@ -2390,7 +2574,7 @@ async function buatObfV2(src, pakaiJunk, exeOnly, pakaiState) {
   }
 
   const loader = buatLoaderVM(
-    data.id, secretHash, pakaiState, freezeKey
+    data.id, secretHash, pakaiState, freezeKey, guardian
   );
 
   return buatObfV1(loader, pakaiJunk, exeOnly);
@@ -3230,6 +3414,22 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
     "return(function(...) " + code + " end)(...)";
 }
 
+async function buatObfV4(src, pakaiJunk, exeOnly) {
+  const lineCode = buatLineSplit(src, true);
+  const v1Code = buatObfV1(
+    lineCode, pakaiJunk, false, true
+  );
+  const code = await buatObfV2(
+    v1Code, pakaiJunk, true, true,
+    { doubleVM: true, guardian: true }
+  );
+
+  return "-- this code was obfuscator by " +
+    "LuauShield v4 ( https://" + domainWeb +
+    " )\n\n" +
+    "return(function(...) " + code + " end)(...)";
+}
+
 function setStatus(t) {
   statusEl.textContent = t;
 }
@@ -3316,7 +3516,7 @@ function pilihVersion(item) {
   });
 
   tutupVersion();
-  exeRow.hidden = version === "v3";
+  exeRow.hidden = version === "v3" || version === "v4";
 
   if (version === "v2") {
     setStatus(
@@ -3327,6 +3527,11 @@ function pilihVersion(item) {
     setStatus(
       "version nya v3, exe only, anti bot, " +
       "rem VM, freeze frame"
+    );
+  } else if (version === "v4") {
+    setStatus(
+      "version nya v4, exe only, double VM, " +
+      "guardian vkey, freeze frame"
     );
   } else {
     setStatus("version nya " + version);
@@ -3364,12 +3569,19 @@ document.getElementById("buat").addEventListener(
           junk.checked,
           true
         );
+      } else if (version === "v4") {
+        code = await buatObfV4(
+          input.value,
+          junk.checked,
+          true
+        );
       }
     } catch (e) {
       output.value = "";
       pilihTab("input");
 
-      if (version === "v2" || version === "v3") {
+      if (version === "v2" || version === "v3" ||
+        version === "v4") {
         setStatus(
           "server key nya ga bisa dihubungi, " +
           e.message + ", output ga di taro"
@@ -3389,7 +3601,8 @@ document.getElementById("buat").addEventListener(
     output.value = code;
     pilihTab("output");
 
-    if (version === "v2" || version === "v3") {
+    if (version === "v2" || version === "v3" ||
+        version === "v4") {
       setStatus(
         "udah jadi, sekali pakai, jalanin " +
         "sebelum 30 menit, klik Copy"
