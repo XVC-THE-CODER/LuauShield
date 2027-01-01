@@ -153,7 +153,10 @@ const warnCode = {
   "guardian tolak": 901,
   "vkey ga ada": 902,
   "vkey kepake": 903,
-  "native ga ada": 1001
+  "native ga ada": 1001,
+  "precheck": 1101,
+  "encstring": 1102,
+  "encfunc": 1103
 };
 
 function kodeWarn(system) {
@@ -245,12 +248,20 @@ function buatCFF(namaState, vXor, blokList, skala) {
   }
 
   const sequence = [];
+  let sisaJunkCFF = Math.min(
+    20, Math.floor((skala || 0) / 8192)
+  );
 
   blokList.forEach(function (blok, i) {
     sequence.push(blok);
 
-    if (i + 1 < blokList.length && (i + 1) % 2 === 0) {
-      sequence.push(kodeJunkCFF());
+    if (i + 1 < blokList.length) {
+      if ((i + 1) % 2 === 0) {
+        sequence.push(kodeJunkCFF());
+      } else if (sisaJunkCFF > 0) {
+        sequence.push(kodeJunkCFF());
+        sisaJunkCFF -= 1;
+      }
     }
   });
 
@@ -258,9 +269,9 @@ function buatCFF(namaState, vXor, blokList, skala) {
     return idBaru();
   });
   const fakeCount = 5 + Math.min(
-    7,
+    25,
     Math.floor(blokList.length / 2) +
-      Math.floor((skala || 0) / 1024)
+      Math.floor((skala || 0) / 4096)
   );
   const idFake = [];
 
@@ -370,6 +381,9 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
 
   const sequence = [];
   const peta = [];
+  let sisaJunkOri = Math.min(
+    20, Math.floor((skala || 0) / 8192)
+  );
 
   blokList.forEach(function (item, i) {
     peta[i] = sequence.length;
@@ -378,11 +392,19 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
       ulang: typeof item === "string" ? null : item.ulang
     });
 
-    if (i + 1 < blokList.length && (i + 1) % 2 === 0) {
-      sequence.push({
-        code: kodeJunkOri(),
-        ulang: null
-      });
+    if (i + 1 < blokList.length) {
+      if ((i + 1) % 2 === 0) {
+        sequence.push({
+          code: kodeJunkOri(),
+          ulang: null
+        });
+      } else if (sisaJunkOri > 0) {
+        sequence.push({
+          code: kodeJunkOri(),
+          ulang: null
+        });
+        sisaJunkOri -= 1;
+      }
     }
   });
 
@@ -390,8 +412,8 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
     return idBaru();
   });
   const fakeCount = 4 + Math.min(
-    8,
-    blokList.length + Math.floor((skala || 0) / 1024)
+    25,
+    blokList.length + Math.floor((skala || 0) / 4096)
   );
   const idFake = [];
 
@@ -993,9 +1015,9 @@ function testObfV1(src, enc, code) {
 }
 
 function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
-  const native = ekstrakNoVirtualize(src);
+  const native = ekstrakMacro(src);
 
-  if (native.list.length > 0) {
+  if (macroAda(native)) {
     const lineCode = buatLineSplit(
       native.src, true, native
     );
@@ -1003,8 +1025,10 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
       lineCode, pakaiJunk, exeOnly, true
     );
 
-    return bungkusNoVirtualize(code, native, true);
+    return bungkusMacro(code, native, true);
   }
+
+  src = native.src;
 
   const bytes = new TextEncoder().encode(src);
   const reversed = Array.from(bytes).reverse();
@@ -1121,8 +1145,8 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
     vText + "=[[]]"
   ].join(";");
 
-  const jumlahJunk = 6 + Math.min(
-    3, Math.floor(bytes.length / 4096)
+  const jumlahJunk = jumlahJunkSkala(
+    bytes.length, 8, 2048, 40
   );
   const grupJunk = [];
 
@@ -1964,8 +1988,8 @@ function buatVM(src, stateArg, freezeKey, guardian) {
       vCalling, vTabelCharVM
     ].join(",")
   );
-  const jumlahJunkVM = 6 + Math.min(
-    3, Math.floor(bytes.length / 4096)
+  const jumlahJunkVM = jumlahJunkSkala(
+    bytes.length, 8, 2048, 48
   );
   const junkListVM = buatJunkFuse(
     namaState, vXor, jumlahJunkVM, bytes.length
@@ -2167,7 +2191,8 @@ function buatGuardian(
 }
 
 function buatLoaderVM(
-  buildId, secretHash, pakaiState, freezeKey, guardian
+  buildId, secretHash, pakaiState, freezeKey, guardian,
+  skalaVM
 ) {
   freezeKey = freezeKey || teksAcak(18);
   const namaState = {
@@ -2470,7 +2495,10 @@ function buatLoaderVM(
   parts.push(vState + "={}");
 
   const junkListLoader = buatJunkFuse(
-    namaState, vXor, 6, 512
+    namaState,
+    vXor,
+    jumlahJunkSkala(skalaVM || 512, 8, 4096, 36),
+    Math.min(skalaVM || 512, 8192)
   );
   const grupJunkLoader = [];
 
@@ -2503,7 +2531,7 @@ function buatLoaderVM(
     }
   );
   parts.push(buatCFF(
-    namaState, vXor, blokListLoader, 512
+    namaState, vXor, blokListLoader, skalaVM || 512
   ));
   parts.push(
     "if " + vRet + " then return " +
@@ -2518,10 +2546,10 @@ function buatLoaderVM(
 async function buatObfV2(
   src, pakaiJunk, exeOnly, pakaiState, opsi
 ) {
-  const native = ekstrakNoVirtualize(src);
-  let srcVM = src;
+  const native = ekstrakMacro(src);
+  let srcVM = native.src;
 
-  if (native.list.length > 0) {
+  if (macroAda(native)) {
     srcVM = buatLineSplit(native.src, true, native);
     pakaiState = true;
   }
@@ -2596,13 +2624,14 @@ async function buatObfV2(
   }
 
   const loader = buatLoaderVM(
-    data.id, secretHash, pakaiState, freezeKey, guardian
+    data.id, secretHash, pakaiState, freezeKey, guardian,
+    vmCode.length
   );
 
   const code = buatObfV1(loader, pakaiJunk, exeOnly);
 
-  if (native.list.length > 0) {
-    return bungkusNoVirtualize(code, native, false);
+  if (macroAda(native)) {
+    return bungkusMacro(code, native, false);
   }
 
   return code;
@@ -2655,12 +2684,20 @@ function buatCFFStrong(namaState, blokList, skala) {
   }
 
   const sequence = [];
+  let sisaJunkStrong = Math.min(
+    24, Math.floor((skala || 0) / 8192)
+  );
 
   blokList.forEach(function (blok, i) {
     sequence.push(blok);
 
     if (i + 1 < blokList.length) {
       sequence.push(kodeJunkStrong());
+
+      if (sisaJunkStrong > 0 && i % 2 === 0) {
+        sequence.push(kodeJunkStrong());
+        sisaJunkStrong -= 1;
+      }
     }
   });
 
@@ -2671,8 +2708,8 @@ function buatCFFStrong(namaState, blokList, skala) {
     return idBaru();
   });
   const fakeCount = 6 + Math.min(
-    10,
-    blokList.length + Math.floor((skala || 0) / 1024)
+    28,
+    blokList.length + Math.floor((skala || 0) / 4096)
   );
   const fakeA = [];
   const fakeB = [];
@@ -3222,98 +3259,1095 @@ function localDiDalam(sig, batas, map) {
   return hasil;
 }
 
-function cekMacro(sig, i) {
-  const buka = sig[i + 1];
-  const fn = sig[i + 2];
+const macroJenis = {
+  LS_NO_VIRTUALIZE: "native",
+  LS_PRECHECK: "precheck",
+  LS_ENCSTRING: "encstring",
+  LS_ENCRYPT_STRING: "encstring",
+  LS_ENCFUNC: "encfunc",
+  LS_ENCRYPT_FUNCTION: "encfunc"
+};
 
-  if (!buka || buka.text !== "(" ||
-      !fn || fn.text !== "function") {
+function macroAda(macro) {
+  return !!(
+    macro &&
+    (macro.list.length > 0 || macro.prechecks.length > 0)
+  );
+}
+
+function pisahArgumen(sig, buka, tutup) {
+  const args = [];
+  let awal = buka + 1;
+  let bracket = 0;
+
+  if (buka + 1 === tutup) {
+    return args;
+  }
+
+  for (let i = buka + 1; i < tutup; i++) {
+    const teks = sig[i].text;
+
+    if (teks === "(" || teks === "{" || teks === "[") {
+      bracket += 1;
+    } else if (
+      teks === ")" || teks === "}" || teks === "]"
+    ) {
+      bracket -= 1;
+    } else if (teks === "," && bracket === 0) {
+      args.push({ awal: awal, akhir: i - 1 });
+      awal = i + 1;
+    }
+  }
+
+  args.push({ awal: awal, akhir: tutup - 1 });
+  return args;
+}
+
+function teksArg(src, sig, arg) {
+  return src.slice(
+    sig[arg.awal].start,
+    sig[arg.akhir].end
+  );
+}
+
+function parseStringBytes(teks, namaMacro) {
+  const sig = sigLua(tokenLua(teks));
+
+  if (
+    sig.length !== 1 ||
+    sig[0].type !== "string" ||
+    sig[0].start !== 0 ||
+    sig[0].end !== teks.length
+  ) {
     throw new Error(
-      "LS_NO_VIRTUALIZE isi nya harus " +
-      "function literal"
+      namaMacro + " argumen string nya harus " +
+      "string literal"
     );
   }
 
-  const tutup = akhirKurung(sig, i + 1);
-  const akhirFn = akhirFunction(sig, i + 2);
+  const long = teks.match(/^\[(=*)\[([\s\S]*)\]\1\]$/);
 
-  if (tutup < 0 || akhirFn !== tutup - 1) {
+  if (long) {
+    let isi = long[2];
+
+    if (isi.startsWith("\r\n")) {
+      isi = isi.slice(2);
+    } else if (isi.startsWith("\n")) {
+      isi = isi.slice(1);
+    }
+
+    return Array.from(new TextEncoder().encode(isi));
+  }
+
+  const quote = teks[0];
+  const bytes = [];
+  let i = 1;
+
+  function tambahTeks(s) {
+    new TextEncoder().encode(s).forEach(function (b) {
+      bytes.push(b);
+    });
+  }
+
+  while (i < teks.length - 1) {
+    const ch = teks[i];
+
+    if (ch !== "\\") {
+      const cp = teks.codePointAt(i);
+      const s = String.fromCodePoint(cp);
+
+      tambahTeks(s);
+      i += s.length;
+      continue;
+    }
+
+    i += 1;
+    const esc = teks[i];
+
+    if (esc === "a") {
+      bytes.push(7);
+      i += 1;
+    } else if (esc === "b") {
+      bytes.push(8);
+      i += 1;
+    } else if (esc === "f") {
+      bytes.push(12);
+      i += 1;
+    } else if (esc === "n") {
+      bytes.push(10);
+      i += 1;
+    } else if (esc === "r") {
+      bytes.push(13);
+      i += 1;
+    } else if (esc === "t") {
+      bytes.push(9);
+      i += 1;
+    } else if (esc === "v") {
+      bytes.push(11);
+      i += 1;
+    } else if (
+      esc === "\\" || esc === "\"" || esc === "'"
+    ) {
+      bytes.push(esc.charCodeAt(0));
+      i += 1;
+    } else if (esc === "\n") {
+      bytes.push(10);
+      i += 1;
+    } else if (esc === "\r") {
+      bytes.push(10);
+      i += 1;
+
+      if (teks[i] === "\n") {
+        i += 1;
+      }
+    } else if (esc === "x") {
+      const hex = teks.slice(i + 1, i + 3);
+
+      if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
+        throw new Error(
+          namaMacro + " escape \\x nya harus 2 hex"
+        );
+      }
+
+      bytes.push(parseInt(hex, 16));
+      i += 3;
+    } else if (esc === "z") {
+      i += 1;
+
+      while (i < teks.length && /\s/.test(teks[i])) {
+        i += 1;
+      }
+    } else if (esc === "u") {
+      const cocok = teks
+        .slice(i + 1)
+        .match(/^\{([0-9a-fA-F]+)\}/);
+
+      if (!cocok) {
+        throw new Error(
+          namaMacro + " escape \\u nya salah"
+        );
+      }
+
+      const cp = parseInt(cocok[1], 16);
+
+      if (cp > 0x10ffff) {
+        throw new Error(
+          namaMacro + " escape \\u nya kegedean"
+        );
+      }
+
+      tambahTeks(String.fromCodePoint(cp));
+      i += 1 + cocok[0].length;
+    } else if (/[0-9]/.test(esc || "")) {
+      let digits = "";
+      let n = 0;
+
+      while (
+        digits.length < 3 &&
+        /[0-9]/.test(teks[i] || "")
+      ) {
+        digits += teks[i];
+        n = n * 10 + Number(teks[i]);
+        i += 1;
+      }
+
+      if (n > 255) {
+        throw new Error(
+          namaMacro + " escape decimal nya kegedean"
+        );
+      }
+
+      bytes.push(n);
+    } else {
+      throw new Error(
+        namaMacro + " escape string nya ga dikenal: \\" +
+        esc
+      );
+    }
+  }
+
+  if (teks[teks.length - 1] !== quote) {
     throw new Error(
-      "LS_NO_VIRTUALIZE isi nya harus " +
-      "satu function literal"
+      namaMacro + " string literal nya ga ketutup"
+    );
+  }
+
+  return bytes;
+}
+
+function parseIntegerMacro(teks) {
+  const t = teks.trim();
+  const cocok = t.match(
+    /^([+-]?)(0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*)$/
+  );
+
+  if (!cocok) {
+    return null;
+  }
+
+  let nilai;
+
+  try {
+    nilai = BigInt(cocok[2].replace(/_/g, ""));
+  } catch {
+    return null;
+  }
+
+  if (cocok[1] === "-") {
+    nilai = -nilai;
+  }
+
+  if (
+    nilai > 9007199254740991n ||
+    nilai < -9007199254740991n
+  ) {
+    return null;
+  }
+
+  return nilai.toString();
+}
+
+function parseExpectedMacro(src, sig, arg) {
+  const awal = sig[arg.awal];
+  const akhir = sig[arg.akhir];
+
+  if (
+    awal.text === "{" &&
+    akhir.text === "}" &&
+    akhirPasangan(sig, arg.awal) === arg.akhir
+  ) {
+    const isi = pisahArgumen(sig, arg.awal, arg.akhir);
+    const values = isi.map(function (item) {
+      if (item.awal > item.akhir) {
+        throw new Error(
+          "LS_PRECHECK expected array nya ada " +
+          "yang kosong"
+        );
+      }
+
+      const nilai = parseIntegerMacro(
+        teksArg(src, sig, item)
+      );
+
+      if (nilai === null) {
+        throw new Error(
+          "LS_PRECHECK expected array isi nya harus " +
+          "integer literal"
+        );
+      }
+
+      return nilai;
+    });
+
+    return { values: values, isArray: true };
+  }
+
+  const nilai = parseIntegerMacro(
+    teksArg(src, sig, arg)
+  );
+
+  if (nilai === null) {
+    throw new Error(
+      "LS_PRECHECK expected nya harus integer literal " +
+      "atau {integer, ...}"
+    );
+  }
+
+  return { values: [nilai], isArray: false };
+}
+
+function argLiteral(src, sig, arg) {
+  if (arg.awal > arg.akhir) {
+    return false;
+  }
+
+  if (arg.awal === arg.akhir) {
+    const t = sig[arg.awal];
+
+    return t.type === "string" ||
+      t.type === "number" ||
+      t.text === "true" ||
+      t.text === "false" ||
+      t.text === "nil";
+  }
+
+  if (
+    sig[arg.awal].text === "-" &&
+    arg.awal + 1 === arg.akhir &&
+    sig[arg.akhir].type === "number"
+  ) {
+    return true;
+  }
+
+  if (
+    sig[arg.awal].text === "{" &&
+    sig[arg.akhir].text === "}" &&
+    akhirPasangan(sig, arg.awal) === arg.akhir
+  ) {
+    const isi = pisahArgumen(sig, arg.awal, arg.akhir);
+
+    return isi.every(function (item) {
+      if (item.awal > item.akhir) {
+        return false;
+      }
+
+      let bracket = 0;
+      let sama = -1;
+
+      for (let i = item.awal; i <= item.akhir; i++) {
+        const teks = sig[i].text;
+
+        if (teks === "(" || teks === "{" || teks === "[") {
+          bracket += 1;
+        } else if (
+          teks === ")" || teks === "}" || teks === "]"
+        ) {
+          bracket -= 1;
+        } else if (teks === "=" && bracket === 0) {
+          sama = i;
+          break;
+        }
+      }
+
+      if (sama < 0) {
+        return argLiteral(src, sig, item);
+      }
+
+      const kiri = {
+        awal: item.awal,
+        akhir: sama - 1
+      };
+      const kanan = {
+        awal: sama + 1,
+        akhir: item.akhir
+      };
+      const kiriOk =
+        (kiri.awal === kiri.akhir &&
+          sig[kiri.awal].type === "ident") ||
+        (sig[kiri.awal].text === "[" &&
+          sig[kiri.akhir].text === "]" &&
+          argLiteral(src, sig, {
+            awal: kiri.awal + 1,
+            akhir: kiri.akhir - 1
+          }));
+
+      return kiriOk && argLiteral(src, sig, kanan);
+    });
+  }
+
+  return false;
+}
+
+function parseKeyMacro(src, sig, arg, namaMacro) {
+  const bytes = parseStringBytes(
+    teksArg(src, sig, arg),
+    namaMacro
+  );
+  const teks = new TextDecoder()
+    .decode(new Uint8Array(bytes))
+    .trim()
+    .toLowerCase();
+
+  if (!/^[0-9a-f]{64}$/.test(teks)) {
+    throw new Error(
+      namaMacro + " key nya harus string literal " +
+      "64 hex"
+    );
+  }
+
+  return teks;
+}
+
+function parseRuntimeMacro(sig, arg, namaMacro) {
+  if (arg.awal > arg.akhir) {
+    throw new Error(
+      namaMacro + " runtime key nya kosong"
+    );
+  }
+
+  if (argLiteral("", sig, arg)) {
+    throw new Error(
+      namaMacro + " runtime key nya ga boleh literal, " +
+      "taro dari variable atau function call"
+    );
+  }
+
+  return arg;
+}
+
+function parseFunctionArg(sig, arg, namaMacro) {
+  if (
+    !sig[arg.awal] ||
+    sig[arg.awal].text !== "function"
+  ) {
+    throw new Error(
+      namaMacro + " isi nya harus function literal"
+    );
+  }
+
+  const akhirFn = akhirFunction(sig, arg.awal);
+
+  if (akhirFn !== arg.akhir) {
+    throw new Error(
+      namaMacro + " isi nya harus satu function literal"
     );
   }
 
   return {
-    tutup: tutup,
-    akhirFn: akhirFn
+    fnAwal: arg.awal,
+    fnAkhir: akhirFn
   };
 }
 
-function ekstrakNoVirtualize(src) {
-  const sig = sigLua(tokenLua(src));
-  const list = [];
-  const ganti = [];
+function cariShimMacro(sig) {
+  const ranges = [];
 
   for (let i = 0; i < sig.length; i++) {
-    const t = sig[i];
+    if (
+      sig[i].text !== "if" ||
+      !sig[i + 1] ||
+      sig[i + 1].text !== "not" ||
+      !sig[i + 2] ||
+      sig[i + 2].text !== "LS_OBFUSCATED" ||
+      !sig[i + 3] ||
+      sig[i + 3].text !== "then"
+    ) {
+      continue;
+    }
 
-    if (t.type !== "ident" ||
-        t.text !== "LS_NO_VIRTUALIZE") {
+    const akhir = akhirFunction(sig, i);
+
+    if (akhir < 0) {
+      continue;
+    }
+
+    let depth = 0;
+    let pendingDo = 0;
+    let adaElse = false;
+    let adaMacro = false;
+
+    for (let j = i; j <= akhir; j++) {
+      const t = sig[j];
+
+      if (t.type !== "ident") {
+        continue;
+      }
+
+      if (macroJenis[t.text] || t.text === "LS_OBFUSCATED") {
+        if (j !== i + 2) {
+          adaMacro = true;
+        }
+      }
+
+      if (
+        t.text === "function" ||
+        t.text === "if" ||
+        t.text === "repeat"
+      ) {
+        depth += 1;
+      } else if (t.text === "for" || t.text === "while") {
+        depth += 1;
+        pendingDo += 1;
+      } else if (t.text === "do") {
+        if (pendingDo > 0) {
+          pendingDo -= 1;
+        } else {
+          depth += 1;
+        }
+      } else if (t.text === "end" || t.text === "until") {
+        depth -= 1;
+      } else if (
+        depth === 1 &&
+        (t.text === "else" || t.text === "elseif")
+      ) {
+        adaElse = true;
+      }
+    }
+
+    if (adaMacro && !adaElse) {
+      ranges.push({ awal: i, akhir: akhir });
+      i = akhir;
+    }
+  }
+
+  return ranges;
+}
+
+function diDalamRange(ranges, i) {
+  return ranges.some(function (range) {
+    return i >= range.awal && i <= range.akhir;
+  });
+}
+
+function cariFunctionTerdekat(sig, idx) {
+  let best = null;
+
+  for (let i = 0; i < idx; i++) {
+    if (sig[i].text !== "function") {
       continue;
     }
 
     const prev = sig[i - 1];
 
-    if (prev && (prev.text === "." ||
-                 prev.text === ":")) {
+    if (prev && (prev.text === "." || prev.text === ":")) {
       continue;
     }
 
-    const cek = cekMacro(sig, i);
-    let nama = "__lsnv" + teksAcak(6) + list.length;
+    const akhir = akhirFunction(sig, i);
 
-    while (src.includes(nama)) {
-      nama = "__lsnv" + teksAcak(6) + list.length;
+    if (akhir < idx) {
+      continue;
     }
 
-    list.push({
-      code: src.slice(
-        sig[i + 2].start,
-        sig[cek.akhirFn].end
-      ),
-      name: nama,
-      macroIdx: i
-    });
-    ganti.push({
-      start: t.start,
-      end: sig[cek.tutup].end,
-      name: nama
-    });
-    i = cek.tutup;
+    let j = i + 1;
+
+    while (sig[j] && sig[j].text !== "(") {
+      j += 1;
+    }
+
+    if (!sig[j] || j > idx) {
+      continue;
+    }
+
+    const tutup = akhirKurung(sig, j);
+
+    if (tutup < 0 || tutup > idx) {
+      continue;
+    }
+
+    let body = tutup + 1;
+
+    if (sig[body] && sig[body].text === ":") {
+      body = akhirType(sig, body + 1);
+    }
+
+    if (idx < body) {
+      continue;
+    }
+
+    if (!best || akhir - i < best.akhir - best.awal) {
+      best = {
+        awal: i,
+        akhir: akhir,
+        paramsAwal: j,
+        paramsAkhir: tutup,
+        body: body
+      };
+    }
   }
 
-  if (list.length === 0) {
+  return best;
+}
+
+function ekstrakMacro(src) {
+  const sig = sigLua(tokenLua(src));
+  const shim = cariShimMacro(sig);
+  const macros = [];
+  const gantiLain = [];
+
+  shim.forEach(function (range) {
+    gantiLain.push({
+      start: sig[range.awal].start,
+      end: sig[range.akhir].end,
+      text: ";"
+    });
+  });
+
+  for (let i = 0; i < sig.length; i++) {
+    const t = sig[i];
+
+    if (t.type !== "ident" || diDalamRange(shim, i)) {
+      continue;
+    }
+
+    const prev = sig[i - 1];
+    const next = sig[i + 1];
+    const member = prev &&
+      (prev.text === "." || prev.text === ":");
+
+    if (t.text === "LS_OBFUSCATED" && !member) {
+      if (
+        (next && next.text === "=") ||
+        (prev && prev.text === "local")
+      ) {
+        throw new Error(
+          "LS_OBFUSCATED reserved, jangan di assign " +
+          "di luar shim if not LS_OBFUSCATED"
+        );
+      }
+
+      gantiLain.push({
+        start: t.start,
+        end: t.end,
+        text: "true"
+      });
+      continue;
+    }
+
+    const jenis = macroJenis[t.text];
+
+    if (!jenis || member) {
+      continue;
+    }
+
+    if (
+      (next && next.text === "=") ||
+      (prev && (prev.text === "local" ||
+        prev.text === "function"))
+    ) {
+      throw new Error(
+        t.text + " reserved, jangan di assign di luar " +
+        "shim if not LS_OBFUSCATED"
+      );
+    }
+
+    if (!next || next.text !== "(") {
+      throw new Error(
+        t.text + " harus dipanggil, contoh " +
+        t.text + "(...)"
+      );
+    }
+
+    const tutup = akhirKurung(sig, i + 1);
+
+    if (tutup < 0) {
+      throw new Error(t.text + " kurung nya ga ketutup");
+    }
+
+    const args = pisahArgumen(sig, i + 1, tutup);
+
+    args.forEach(function (arg) {
+      if (arg.awal > arg.akhir) {
+        throw new Error(t.text + " argumen nya ada yang kosong");
+      }
+    });
+
+    const macro = {
+      jenis: jenis,
+      nama: t.text,
+      idx: i,
+      tutup: tutup,
+      gantiAwal: i,
+      gantiAkhir: tutup,
+      captureIdx: i,
+      captureTambah: new Set(),
+      codePrefix: "",
+      codeParts: [],
+      runtimeArg: null,
+      keyHex: null,
+      stringBytes: null,
+      expected: null,
+      isArray: false,
+      directive: false
+    };
+
+    if (jenis === "native") {
+      if (args.length !== 1) {
+        throw new Error(
+          "LS_NO_VIRTUALIZE argumen nya harus 1 function"
+        );
+      }
+
+      const fn = parseFunctionArg(sig, args[0], t.text);
+
+      macro.codeParts.push({
+        start: sig[fn.fnAwal].start,
+        end: sig[fn.fnAkhir].end
+      });
+    } else if (jenis === "precheck") {
+      const prevTeks = prev ? prev.text : "";
+      const prevBoleh = [
+        "", ";", "then", "do", "else", "repeat", "end",
+        "}", ")", "]"
+      ];
+      const prevExpr = [
+        "=", "(", ",", "return", "and", "or", "not",
+        "+", "-", "*", "/", "%", "^", "..", "==",
+        "~=", "<", ">", "<=", ">=", "#", "in", "if",
+        "while", "elseif", "until", "local", "{",
+        "//", "+=", "-=", "*=", "/=", "%=", "^=",
+        "..="
+      ];
+
+      if (
+        prevExpr.includes(prevTeks) ||
+        (prev && prev.type === "ident" &&
+          !prevBoleh.includes(prevTeks) &&
+          !["true", "false", "nil"].includes(prevTeks))
+      ) {
+        throw new Error(
+          "LS_PRECHECK harus statement sendiri, " +
+          "ga bisa di dalam expression"
+        );
+      }
+
+      if (args.length !== 2) {
+        throw new Error(
+          "LS_PRECHECK argumen nya harus function, expected"
+        );
+      }
+
+      const fn = parseFunctionArg(sig, args[0], t.text);
+      const expected = parseExpectedMacro(
+        src, sig, args[1]
+      );
+
+      macro.expected = expected.values;
+      macro.isArray = expected.isArray;
+      macro.codeParts.push({
+        start: sig[fn.fnAwal].start,
+        end: sig[fn.fnAkhir].end
+      });
+    } else if (jenis === "encstring") {
+      if (args.length !== 1 && args.length !== 3) {
+        throw new Error(
+          "LS_ENCSTRING argumen nya harus (string) atau " +
+          "(string, key64hex, runtimeKey)"
+        );
+      }
+
+      macro.stringBytes = parseStringBytes(
+        teksArg(src, sig, args[0]),
+        t.text
+      );
+
+      if (args.length === 3) {
+        macro.keyHex = parseKeyMacro(
+          src, sig, args[1], t.text
+        );
+        macro.runtimeArg = parseRuntimeMacro(
+          sig, args[2], t.text
+        );
+      }
+    } else if (jenis === "encfunc") {
+      const directive =
+        args.length === 0 ||
+        (args.length === 2 &&
+          sig[args[0].awal].text !== "function");
+
+      if (directive) {
+        const fn = cariFunctionTerdekat(sig, i);
+
+        if (!fn || fn.body !== i) {
+          throw new Error(
+            "LS_ENCFUNC directive harus statement pertama " +
+            "di dalam function, atau pakai " +
+            "LS_ENCFUNC(function() ... end)"
+          );
+        }
+
+        if (args.length === 2) {
+          macro.keyHex = parseKeyMacro(
+            src, sig, args[0], t.text
+          );
+          macro.runtimeArg = parseRuntimeMacro(
+            sig, args[1], t.text
+          );
+        }
+
+        macro.directive = true;
+        macro.gantiAwal = fn.awal;
+        macro.gantiAkhir = fn.akhir;
+        macro.captureIdx = fn.awal;
+
+        const sebelumFn = sig[fn.awal - 1];
+        const namaFn = sig[fn.awal + 1];
+        let prefix = "";
+        let paramsText = src.slice(
+          sig[fn.paramsAwal].start,
+          sig[i].start
+        );
+
+        if (
+          sebelumFn &&
+          sebelumFn.text === "local" &&
+          namaFn &&
+          namaFn.type === "ident"
+        ) {
+          macro.gantiPrefix = namaFn.text + "=";
+          macro.captureTambah.add(namaFn.text);
+        } else if (
+          namaFn &&
+          namaFn.type === "ident" &&
+          fn.paramsAwal > fn.awal + 1
+        ) {
+          const path = [];
+          let method = false;
+
+          for (
+            let j = fn.awal + 1;
+            j < fn.paramsAwal;
+            j++
+          ) {
+            if (sig[j].text === ":") {
+              method = true;
+              path.push(".");
+            } else {
+              path.push(sig[j].text);
+            }
+          }
+
+          macro.gantiPrefix = path.join("") + "=";
+
+          if (method) {
+            const isiParams = src.slice(
+              sig[fn.paramsAwal].end,
+              sig[fn.paramsAkhir].start
+            );
+
+            paramsText = "(self" +
+              (isiParams.trim() ? "," : "") +
+              src.slice(
+                sig[fn.paramsAwal].end,
+                sig[i].start
+              );
+          }
+        } else {
+          macro.gantiPrefix = "";
+        }
+
+        macro.codePrefix = "function";
+        macro.codeParts.push({
+          start: null,
+          end: null,
+          text: paramsText
+        });
+        macro.codeParts.push({
+          start: sig[tutup].end,
+          end: sig[fn.akhir].end
+        });
+      } else {
+        if (args.length !== 1 && args.length !== 3) {
+          throw new Error(
+            "LS_ENCFUNC argumen nya harus (function), " +
+            "(function, key64hex, runtimeKey), atau " +
+            "directive di awal function"
+          );
+        }
+
+        const fn = parseFunctionArg(sig, args[0], t.text);
+
+        macro.codeParts.push({
+          start: sig[fn.fnAwal].start,
+          end: sig[fn.fnAkhir].end
+        });
+
+        if (args.length === 3) {
+          macro.keyHex = parseKeyMacro(
+            src, sig, args[1], t.text
+          );
+          macro.runtimeArg = parseRuntimeMacro(
+            sig, args[2], t.text
+          );
+        }
+      }
+    }
+
+    macros.push(macro);
+  }
+
+  if (macros.length === 0) {
+    let replaced = src;
+
+    gantiLain
+      .sort(function (a, b) {
+        return b.start - a.start;
+      })
+      .forEach(function (g) {
+        replaced = replaced.slice(0, g.start) +
+          g.text +
+          replaced.slice(g.end);
+      });
+
     return {
-      src: src,
-      list: list,
+      src: replaced,
+      list: [],
+      prechecks: [],
       key: "",
       map: null
     };
   }
 
-  let replaced = src;
+  macros.forEach(function (macro) {
+    let parent = null;
 
-  for (let i = ganti.length - 1; i >= 0; i--) {
-    replaced = replaced.slice(0, ganti[i].start) +
-      ganti[i].name +
-      replaced.slice(ganti[i].end);
+    macros.forEach(function (lain) {
+      if (lain === macro) {
+        return;
+      }
+
+      if (
+        lain.gantiAwal <= macro.gantiAwal &&
+        lain.gantiAkhir >= macro.gantiAkhir &&
+        (lain.gantiAkhir - lain.gantiAwal) >
+          (macro.gantiAkhir - macro.gantiAwal)
+      ) {
+        if (
+          !parent ||
+          (lain.gantiAkhir - lain.gantiAwal) <
+            (parent.gantiAkhir - parent.gantiAwal)
+        ) {
+          parent = lain;
+        }
+      }
+    });
+
+    macro.parent = parent;
+  });
+
+  macros.forEach(function (macro) {
+    let p = macro.parent;
+
+    while (p) {
+      if (
+        p.jenis === "precheck" &&
+        (macro.jenis === "encstring" ||
+          macro.jenis === "encfunc")
+      ) {
+        throw new Error(
+          macro.nama + " ga bisa di dalam LS_PRECHECK"
+        );
+      }
+
+      p = p.parent;
+    }
+  });
+
+  const urutKecil = macros.slice().sort(function (a, b) {
+    return (a.gantiAkhir - a.gantiAwal) -
+      (b.gantiAkhir - b.gantiAwal);
+  });
+
+  urutKecil.forEach(function (macro) {
+    if (macro.jenis !== "precheck") {
+      let nama = "__lsm" + teksAcak(6);
+
+      while (src.includes(nama)) {
+        nama = "__lsm" + teksAcak(6);
+      }
+
+      macro.name = nama;
+    }
+  });
+
+  function anakLangsung(macro) {
+    return macros.filter(function (lain) {
+      return lain.parent === macro;
+    });
   }
 
-  const map = localTopLevel(
-    pisahStatement(replaced)
-  );
+  function terapkanAnak(teks, offset, macro) {
+    const anak = anakLangsung(macro)
+      .filter(function (child) {
+        const start = sig[child.gantiAwal].start;
+        const end = sig[child.gantiAkhir].end;
+
+        return start >= offset &&
+          end <= offset + teks.length;
+      })
+      .sort(function (a, b) {
+        return sig[b.gantiAwal].start -
+          sig[a.gantiAwal].start;
+      });
+
+    let hasil = teks;
+
+    anak.forEach(function (child) {
+      const start = sig[child.gantiAwal].start - offset;
+      const end = sig[child.gantiAkhir].end - offset;
+
+      hasil = hasil.slice(0, start) +
+        child.replacement +
+        hasil.slice(end);
+    });
+
+    return hasil;
+  }
+
+  urutKecil.forEach(function (macro) {
+    if (macro.codeParts.length > 0) {
+      macro.code = macro.codePrefix +
+        macro.codeParts.map(function (part) {
+          if (part.text !== undefined) {
+            return part.text;
+          }
+
+          const teks = src.slice(part.start, part.end);
+
+          return terapkanAnak(teks, part.start, macro);
+        }).join("");
+    }
+
+    let runtimeText = "";
+
+    if (macro.runtimeArg) {
+      const start = sig[macro.runtimeArg.awal].start;
+      const teks = teksArg(src, sig, macro.runtimeArg);
+
+      runtimeText = terapkanAnak(teks, start, macro);
+    }
+
+    if (macro.jenis === "precheck") {
+      macro.replacement = ";";
+    } else if (macro.jenis === "native") {
+      macro.replacement = macro.name;
+    } else {
+      macro.replacement =
+        (macro.gantiPrefix || "") +
+        macro.name + "(" + runtimeText + ")";
+    }
+  });
+
+  const topMacros = macros.filter(function (macro) {
+    return !macro.parent;
+  });
+  const ganti = topMacros.map(function (macro) {
+    return {
+      start: sig[macro.gantiAwal].start,
+      end: sig[macro.gantiAkhir].end,
+      text: macro.replacement
+    };
+  });
+
+  gantiLain.forEach(function (g) {
+    const diDalamMacro = topMacros.some(function (macro) {
+      return g.start >= sig[macro.gantiAwal].start &&
+        g.end <= sig[macro.gantiAkhir].end;
+    });
+
+    if (!diDalamMacro) {
+      ganti.push(g);
+    }
+  });
+
+  let replaced = src;
+
+  ganti
+    .sort(function (a, b) {
+      return b.start - a.start;
+    })
+    .forEach(function (g) {
+      replaced = replaced.slice(0, g.start) +
+        g.text +
+        replaced.slice(g.end);
+    });
+
+  const map = localTopLevel(pisahStatement(replaced));
   const pakaiSlot = new Set(Object.values(map));
+  const list = macros
+    .filter(function (macro) {
+      return macro.jenis !== "precheck";
+    })
+    .sort(function (a, b) {
+      return a.gantiAwal - b.gantiAwal;
+    });
+  const prechecks = macros
+    .filter(function (macro) {
+      return macro.jenis === "precheck";
+    })
+    .sort(function (a, b) {
+      return a.idx - b.idx;
+    });
 
   list.forEach(function (entry) {
     let slot = teksAcak(6);
@@ -3325,20 +4359,68 @@ function ekstrakNoVirtualize(src) {
     pakaiSlot.add(slot);
     entry.slot = slot;
     map[entry.name] = slot;
+  });
+
+  const placeholderMap = {};
+
+  list.forEach(function (entry) {
+    placeholderMap[entry.name] = entry.slot;
+  });
+
+  list.forEach(function (entry) {
+    if (!entry.code) {
+      return;
+    }
+
     entry.capture = localDiDalam(
-      sig, entry.macroIdx, map
+      sig, entry.captureIdx, map
     );
 
-    const cekNative = transformNative(
+    entry.captureTambah.forEach(function (nama) {
+      if (!map[nama]) {
+        entry.capture.add(nama);
+      }
+    });
+
+    const cek = transformNative(
       entry.code, map, "__lsenvcek"
     );
 
-    cekNative.free.forEach(function (nama) {
+    cek.free.forEach(function (nama) {
       if (entry.capture.has(nama)) {
         throw new Error(
-          "LS_NO_VIRTUALIZE ga bisa capture local " +
+          entry.nama + " ga bisa capture local " +
           nama + " di dalam function, taro di " +
           "top level atau lewat parameter"
+        );
+      }
+    });
+  });
+
+  const topNames = new Set(
+    Object.keys(map).filter(function (nama) {
+      return !placeholderMap[nama];
+    })
+  );
+
+  prechecks.forEach(function (entry) {
+    entry.capture = localDiDalam(
+      sig, entry.idx, placeholderMap
+    );
+
+    const cek = transformNative(
+      entry.code, placeholderMap, "__lsenvcek"
+    );
+
+    cek.free.forEach(function (nama) {
+      if (
+        entry.capture.has(nama) ||
+        topNames.has(nama)
+      ) {
+        throw new Error(
+          "LS_PRECHECK ga bisa capture local " +
+          nama + ", precheck jalan sebelum main, " +
+          "cek global atau executor aja"
         );
       }
     });
@@ -3347,9 +4429,14 @@ function ekstrakNoVirtualize(src) {
   return {
     src: replaced,
     list: list,
+    prechecks: prechecks,
     key: teksAcak(18),
     map: map
   };
+}
+
+function ekstrakNoVirtualize(src) {
+  return ekstrakMacro(src);
 }
 
 function stripNoVirtualize(code) {
@@ -3362,26 +4449,48 @@ function stripNoVirtualize(code) {
     for (let i = 0; i < sig.length; i++) {
       const t = sig[i];
 
-      if (t.type !== "ident" ||
-          t.text !== "LS_NO_VIRTUALIZE") {
+      if (
+        t.type !== "ident" ||
+        t.text !== "LS_NO_VIRTUALIZE"
+      ) {
         continue;
       }
 
       const prev = sig[i - 1];
 
-      if (prev && (prev.text === "." ||
-                   prev.text === ":")) {
+      if (
+        prev &&
+        (prev.text === "." || prev.text === ":")
+      ) {
         continue;
       }
 
-      const cek = cekMacro(sig, i);
+      const buka = sig[i + 1];
+
+      if (!buka || buka.text !== "(") {
+        continue;
+      }
+
+      const tutup = akhirKurung(sig, i + 1);
+      const fn = sig[i + 2];
+
+      if (!fn || fn.text !== "function" || tutup < 0) {
+        continue;
+      }
+
+      const akhirFn = akhirFunction(sig, i + 2);
+
+      if (akhirFn !== tutup - 1) {
+        continue;
+      }
+
       const isi = hasil.slice(
         sig[i + 2].start,
-        sig[cek.akhirFn].end
+        sig[akhirFn].end
       );
 
       hasil = hasil.slice(0, t.start) + isi +
-        hasil.slice(sig[cek.tutup].end);
+        hasil.slice(sig[tutup].end);
       ketemu = true;
       break;
     }
@@ -3916,11 +5025,556 @@ function transformNative(code, map, vEnv) {
   };
 }
 
-function bungkusNoVirtualize(code, native, stateDummy) {
+function hashBytesMacro(bytes) {
+  let h = 5381;
+
+  bytes.forEach(function (b) {
+    h = (h * 33 + b) % 4294967296;
+  });
+
+  return h;
+}
+
+function hashTeksMacro(teks) {
+  return hashBytesMacro(
+    Array.from(new TextEncoder().encode(teks))
+  );
+}
+
+function hashPrecheckMacro(values, isArray) {
+  return hashTeksMacro(
+    (isArray ? "a:" : "s:") + values.join(",")
+  );
+}
+
+function totalPrecheckMacro(prechecks) {
+  let total = 5381;
+
+  prechecks.forEach(function (entry) {
+    total = (
+      total +
+      hashPrecheckMacro(entry.expected, entry.isArray) +
+      2654435769
+    ) % 4294967296;
+  });
+
+  return total;
+}
+
+function keyBytesDariHex(hex) {
+  const bytes = [];
+
+  for (let i = 0; i < 64; i += 2) {
+    bytes.push(parseInt(hex.slice(i, i + 2), 16));
+  }
+
+  return bytes;
+}
+
+function randomBytesMacro(n) {
+  const bytes = [];
+
+  if (
+    typeof crypto !== "undefined" &&
+    crypto.getRandomValues
+  ) {
+    const arr = new Uint8Array(n);
+
+    crypto.getRandomValues(arr);
+    arr.forEach(function (b) {
+      bytes.push(b);
+    });
+    return bytes;
+  }
+
+  for (let i = 0; i < n; i++) {
+    bytes.push(Math.floor(Math.random() * 256));
+  }
+
+  return bytes;
+}
+
+function randomSeedMacro() {
+  const b = randomBytesMacro(4);
+
+  return (
+    b[0] * 16777216 +
+    b[1] * 65536 +
+    b[2] * 256 +
+    b[3]
+  ) % 4294967296;
+}
+
+function keyBytesDariSeed(seed) {
+  const bytes = [];
+  let state = seed % 4294967296;
+
+  for (let i = 0; i < 32; i++) {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    bytes.push(Math.floor(state / 16777216) % 256);
+  }
+
+  return bytes;
+}
+
+function encryptMacro(bytes, keyBytes, salt) {
+  let state = (
+    (salt ^ hashBytesMacro(keyBytes)) >>> 0
+  );
+
+  return bytes.map(function (byte, i) {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+
+    const ks = Math.floor(state / 16777216) % 256;
+
+    return (
+      byte ^
+      ks ^
+      (((i + 1) * 17) % 256) ^
+      keyBytes[i % keyBytes.length]
+    );
+  });
+}
+
+function cipherChunksMacro(cipherBytes) {
+  const enc = encodeBase91(cipherBytes);
+  const chunks = [];
+
+  for (let i = 0; i < enc.length; i += 48) {
+    chunks.push(enc.slice(i, i + 48));
+  }
+
+  if (chunks.length === 0) {
+    chunks.push("");
+  }
+
+  return chunks;
+}
+
+function jumlahJunkSkala(skala, base, per, max) {
+  return Math.min(
+    max,
+    base + Math.floor(Math.max(0, skala || 0) / per)
+  );
+}
+
+function buatHelperMacro(namaState, vXor) {
+  const vProxy = namaBaru(namaState);
+  const vUnmask = namaBaru(namaState);
+  const vHashTeks = namaBaru(namaState);
+  const vHashBytes = namaBaru(namaState);
+  const vBase91 = namaBaru(namaState);
+  const vDecrypt = namaBaru(namaState);
+  const vKeyHex = namaBaru(namaState);
+  const vKeySeed = namaBaru(namaState);
+  const parts = [];
+
+  parts.push(
+    "local " + vProxy + "=function(t) " +
+    "return setmetatable({},{__index=function(_,k) " +
+    "return t[k] end,__newindex=function(_,k,v) " +
+    "t[k]=v end,__len=function() return #t end}) end"
+  );
+  parts.push(
+    "local " + vUnmask + "=function(t,mask,n) " +
+    "local out={};for i=1,n do out[i]=" +
+    vXor + "(t[i],mask) end;return out end"
+  );
+  parts.push(
+    "local " + vHashTeks + "=function(s) " +
+    "local h=5381;for i=1,#s do " +
+    "h=(h*33+string.byte(s,i))%4294967296 end;" +
+    "return h end"
+  );
+  parts.push(
+    "local " + vHashBytes + "=function(t) " +
+    "local h=5381;local n=t.n or #t;" +
+    "for i=1,n do h=(h*33+t[i])%4294967296 end;" +
+    "return h end"
+  );
+  parts.push(
+    "local " + vBase91 + "=function(s) " +
+    "local map={};local alpha=" +
+    luaLong(alphabet91) + ";" +
+    "for i=1,#alpha do " +
+    "map[string.byte(alpha,i)]=i-1 end;" +
+    "local out={};local b=0;local n=0;local v=-1;" +
+    "for i=1,#s do local c=map[string.byte(s,i)];" +
+    "if c then if v<0 then v=c else " +
+    "v=v+c*91;local low=v%8192;" +
+    "b=b+v*(2^n);" +
+    "if low>88 then n=n+13 else n=n+14 end;" +
+    "while n>=8 do out[#out+1]=b%256;" +
+    "b=math.floor(b/256);n=n-8 end;v=-1 end end end;" +
+    "if v>=0 then out[#out+1]=(b+v*(2^n))%256 end;" +
+    "return out end"
+  );
+  parts.push(
+    "local " + vDecrypt +
+    "=function(cipher,keyBytes,salt) " +
+    "local enc=" + vBase91 + "(cipher);" +
+    "local state=" + vXor + "(salt," +
+    vHashBytes + "(keyBytes));" +
+    "local out={};local kn=keyBytes.n or #keyBytes;" +
+    "for i=1,#enc do " +
+    "state=(state*1664525+1013904223)%4294967296;" +
+    "local ks=math.floor(state/16777216)%256;" +
+    "local p=" + vXor + "(" + vXor +
+    "(enc[i],ks),(i*17)%256);" +
+    "p=" + vXor + "(p,keyBytes[(i-1)%kn+1]);" +
+    "out[#out+1]=string.char(p) end;" +
+    "return table.concat(out) end"
+  );
+  parts.push(
+    "local " + vKeyHex + "=function(hex) " +
+    "if type(hex)~=" + luaLong("string") +
+    " or #hex~=64 then return nil end;" +
+    "local out={};for i=1,64,2 do " +
+    "local part=string.sub(hex,i,i+1);" +
+    "if not string.match(part," +
+    luaLong("^%x%x$") + ") then return nil end;" +
+    "out[#out+1]=tonumber(part,16) end;" +
+    "return out end"
+  );
+  parts.push(
+    "local " + vKeySeed + "=function(seed) " +
+    "local out={};local state=seed;" +
+    "for i=1,32 do " +
+    "state=(state*1664525+1013904223)%4294967296;" +
+    "out[i]=math.floor(state/16777216)%256 end;" +
+    "return out end"
+  );
+
+  return {
+    code: parts.join(";"),
+    proxy: vProxy,
+    unmask: vUnmask,
+    hashTeks: vHashTeks,
+    hashBytes: vHashBytes,
+    decrypt: vDecrypt,
+    keyHex: vKeyHex,
+    keySeed: vKeySeed
+  };
+}
+
+function blokCipherMacro(
+  namaState, helper, cipherBytes
+) {
+  const vCipher = namaBaru(namaState);
+  const chunks = cipherChunksMacro(cipherBytes);
+  const isi = chunks.map(function (chunk) {
+    return luaLong(chunk);
+  }).join(",");
+
+  return {
+    nama: vCipher,
+    code: "local " + vCipher + "=" +
+      helper.proxy + "({" + isi + "})",
+    expr: "table.concat(" + vCipher + ")"
+  };
+}
+
+function blokKeyMacro(
+  namaState, helper, entry, keyBytes, vKeyBytes
+) {
+  const vKey = namaBaru(namaState);
+
+  if (entry.keyHex) {
+    const hash = hashTeksMacro(entry.keyHex);
+    const share = randomSeedMacro();
+    const hashEnc = ((hash ^ share) >>> 0);
+
+    return {
+      nama: vKey,
+      code: "",
+      ambil: function (vRuntime, vXor, systemWarn, kodeErr) {
+        return "local " + vKeyBytes + "=" +
+          helper.keyHex + "(" + vRuntime + ");" +
+          "if not " + vKeyBytes + " or " +
+          helper.hashTeks + "(string.lower(" +
+          vRuntime + "))~=" + vXor + "(" +
+          hashEnc + "," + share + ") then " +
+          kodeWarn(systemWarn) +
+          ";error(" + luaLong("[LuauShield] LS-" + kodeErr) +
+          ",0) end";
+      }
+    };
+  }
+
+  const mask = 1 + Math.floor(Math.random() * 254);
+  const masked = keyBytes.map(function (b) {
+    return b ^ mask;
+  });
+
+  return {
+    nama: vKey,
+    code: "local " + vKey + "=" + helper.proxy +
+      "({" + masked.join(",") + ",n=32})",
+    ambil: function () {
+      return "local " + vKeyBytes + "=" +
+        helper.unmask + "(" + vKey + "," + mask + ",32)";
+    }
+  };
+}
+
+function bungkusMacro(code, macro, stateDummy) {
   const vGen = "_lsgen" + teksAcak(8);
   const vReg = "_lsreg" + teksAcak(8);
   const vEnv = "_lsenv" + teksAcak(8);
   const vRet = "_lsret" + teksAcak(8);
+  const vTotal = "_lstotal" + teksAcak(8);
+  const vGagal = "_lsgagal" + teksAcak(8);
+  const placeholderMap = {};
+
+  macro.list.forEach(function (entry) {
+    placeholderMap[entry.name] = entry.slot;
+  });
+
+  const namaState = {
+    n: 0,
+    pakai: new Set()
+  };
+  const pakaiTeks = [code];
+
+  macro.list.forEach(function (entry) {
+    if (entry.code) {
+      pakaiTeks.push(entry.code);
+    }
+  });
+  macro.prechecks.forEach(function (entry) {
+    pakaiTeks.push(entry.code);
+  });
+  pakaiTeks.forEach(function (teks) {
+    tokenLua(teks).forEach(function (t) {
+      if (t.type === "ident") {
+        namaState.pakai.add(t.text);
+      }
+    });
+  });
+  Object.keys(macro.map || {}).forEach(function (nama) {
+    namaState.pakai.add(nama);
+  });
+  [vGen, vReg, vEnv, vRet, vTotal, vGagal].forEach(
+    function (nama) {
+      namaState.pakai.add(nama);
+    }
+  );
+
+  const xor = buatXor(namaState);
+  const vXor = xor.nama;
+  const perluHelper =
+    macro.prechecks.length > 0 ||
+    macro.list.some(function (entry) {
+      return entry.jenis !== "native";
+    });
+  const helper = perluHelper
+    ? buatHelperMacro(namaState, vXor)
+    : null;
+  const setupBlok = [];
+
+  macro.list.forEach(function (entry, i) {
+    if (entry.jenis === "native") {
+      const hasil = transformNative(
+        entry.code, macro.map, vEnv
+      );
+
+      setupBlok.push(
+        vReg + "[" + (i + 1) + "]=" + hasil.code +
+        ";" + vEnv + "." + entry.slot + "=" +
+        vReg + "[" + (i + 1) + "]"
+      );
+      return;
+    }
+
+    let plainBytes;
+
+    if (entry.jenis === "encstring") {
+      plainBytes = entry.stringBytes;
+    } else {
+      const hasil = transformNative(
+        entry.code, macro.map, vEnv
+      );
+      const chunkCode =
+        "return function(" + vEnv + ") return " +
+        hasil.code + " end";
+
+      plainBytes = Array.from(
+        new TextEncoder().encode(chunkCode)
+      );
+    }
+
+    const keyBytes = entry.keyHex
+      ? keyBytesDariHex(entry.keyHex)
+      : randomBytesMacro(32);
+    const salt = randomSeedMacro();
+    const saltShare = randomSeedMacro();
+    const saltEnc = ((salt ^ saltShare) >>> 0);
+    const cipherBytes = encryptMacro(
+      plainBytes, keyBytes, salt
+    );
+    const cipher = blokCipherMacro(
+      namaState, helper, cipherBytes
+    );
+    const vRuntime = namaBaru(namaState);
+    const vKeyBytes = namaBaru(namaState);
+    const key = blokKeyMacro(
+      namaState, helper, entry, keyBytes, vKeyBytes
+    );
+    const kodeErr = entry.jenis === "encstring"
+      ? 1102
+      : 1103;
+    const ambilKey = entry.keyHex
+      ? key.ambil(vRuntime, vXor, entry.jenis, kodeErr)
+      : key.ambil();
+
+    let decoder;
+
+    if (entry.jenis === "encstring") {
+      decoder =
+        "function(" + vRuntime + ") " +
+        ambilKey + ";return " + helper.decrypt +
+        "(" + cipher.expr + "," + vKeyBytes + "," +
+        vXor + "(" + saltEnc + "," + saltShare +
+        ")) end";
+    } else {
+      const vPlain = namaBaru(namaState);
+      const vChunk = namaBaru(namaState);
+      const vFn = namaBaru(namaState);
+      const vBox = namaBaru(namaState);
+
+      decoder =
+        "function(" + vRuntime + ") " +
+        ambilKey + ";" +
+        "local " + vPlain + "=" + helper.decrypt +
+        "(" + cipher.expr + "," + vKeyBytes + "," +
+        vXor + "(" + saltEnc + "," + saltShare +
+        "));" +
+        "local " + vChunk + "=(loadstring or load)(" +
+        vPlain + ");" +
+        "if not " + vChunk + " then " +
+        kodeWarn(entry.jenis) + ";error(" +
+        luaLong("[LuauShield] LS-" + kodeErr) +
+        ",0) end;" +
+        "local " + vFn + "=" + vChunk + "(" +
+        vEnv + ");" +
+        "if type(" + vFn + ")~=" +
+        luaLong("function") + " then " +
+        kodeWarn(entry.jenis) + ";error(" +
+        luaLong("[LuauShield] LS-" + kodeErr) +
+        ",0) end;" +
+        "local " + vBox + "=" + helper.proxy +
+        "({fn=" + vFn + "});" +
+        "return function(...) return " +
+        vBox + ".fn(...) end end";
+    }
+
+    const blokParts = [cipher.code];
+
+    if (key.code) {
+      blokParts.push(key.code);
+    }
+
+    blokParts.push(
+      vEnv + "." + entry.slot + "=" + decoder
+    );
+    blokParts.push(
+      vReg + "[" + (i + 1) + "]=" +
+      vEnv + "." + entry.slot
+    );
+    setupBlok.push(blokParts.join(";"));
+  });
+
+  const precheckBlok = macro.prechecks.map(
+    function (entry) {
+      const hasil = transformNative(
+        entry.code, placeholderMap, vEnv
+      );
+      const vFn = namaBaru(namaState);
+      const vOk = namaBaru(namaState);
+      const vRes = namaBaru(namaState);
+      const vVals = namaBaru(namaState);
+      const vIsArray = namaBaru(namaState);
+      const vValid = namaBaru(namaState);
+      const vNum = namaBaru(namaState);
+      const vHash = namaBaru(namaState);
+
+      return "local " + vFn + "=" + hasil.code + ";" +
+        "local " + vOk + "," + vRes + "=pcall(" +
+        vFn + ");" +
+        "if not " + vOk + " then " + vGagal +
+        "=true else " +
+        "local " + vVals + "={};" +
+        "local " + vIsArray + "=type(" + vRes +
+        ")==" + luaLong("table") + ";" +
+        "local " + vValid + "=true;" +
+        "if " + vIsArray + " then " +
+        "for i=1,#" + vRes + " do " +
+        "local " + vNum + "=tonumber(" + vRes +
+        "[i]);" +
+        "if not " + vNum + " or " + vNum +
+        "%1~=0 or " + vNum +
+        ">9007199254740991 or " + vNum +
+        "<-9007199254740991 then " + vValid +
+        "=false else " + vVals + "[#" + vVals +
+        "+1]=string.format(" + luaLong("%.0f") +
+        "," + vNum + ") end end " +
+        "else local " + vNum + "=tonumber(" +
+        vRes + ");" +
+        "if (type(" + vRes + ")~=" +
+        luaLong("number") + " and type(" + vRes +
+        ")~=" + luaLong("string") + ") or not " +
+        vNum + " or " + vNum + "%1~=0 or " +
+        vNum + ">9007199254740991 or " + vNum +
+        "<-9007199254740991 then " + vValid +
+        "=false else " + vVals + "[1]=" +
+        "string.format(" + luaLong("%.0f") + "," +
+        vNum + ") end end;" +
+        "if not " + vValid + " then " + vGagal +
+        "=true else local " + vHash + "=" +
+        helper.hashTeks + "((" + vIsArray +
+        " and " + luaLong("a:") + " or " +
+        luaLong("s:") + ")..table.concat(" +
+        vVals + "," + luaLong(",") + "));" +
+        vTotal + "=(" + vTotal + "+" + vHash +
+        "+2654435769)%4294967296 end end";
+    }
+  );
+
+  const macroBytes =
+    macro.list.reduce(function (total, entry) {
+      return total +
+        (entry.code ? entry.code.length : 0) +
+        (entry.stringBytes
+          ? entry.stringBytes.length
+          : 0);
+    }, 0) +
+    macro.prechecks.reduce(function (total, entry) {
+      return total + entry.code.length;
+    }, 0);
+  const skala = code.length + macroBytes;
+  const junkList = buatJunkFuse(
+    namaState,
+    vXor,
+    jumlahJunkSkala(skala, 8, 4096, 36),
+    Math.min(skala, 8192)
+  );
+  const junkGrup = [];
+
+  for (let i = 0; i < junkList.length; i += 3) {
+    junkGrup.push(
+      junkList.slice(i, i + 3).join(";")
+    );
+  }
+
+  const tengah = Math.ceil(junkGrup.length / 2);
+  const blokList = junkGrup
+    .slice(0, tengah)
+    .concat(setupBlok)
+    .concat(precheckBlok)
+    .concat(junkGrup.slice(tengah));
+  const cff = buatCFFStrong(
+    namaState, blokList, skala
+  );
   const parts = [];
 
   parts.push(
@@ -3931,40 +5585,108 @@ function bungkusNoVirtualize(code, native, stateDummy) {
   parts.push(
     "local " + vReg + "={env=" + vEnv + "}"
   );
+  parts.push(xor.code);
 
-  native.list.forEach(function (entry, i) {
-    const hasil = transformNative(
-      entry.code, native.map, vEnv
-    );
+  if (helper) {
+    parts.push(helper.code);
+  }
 
-    hasil.free.forEach(function (nama) {
-      if (entry.capture && entry.capture.has(nama)) {
-        throw new Error(
-          "LS_NO_VIRTUALIZE ga bisa capture local " +
-          nama + " di dalam function, taro di " +
-          "top level atau lewat parameter"
-        );
-      }
-    });
-    parts.push(
-      vReg + "[" + (i + 1) + "]=" + hasil.code
-    );
-  });
+  if (macro.prechecks.length > 0) {
+    parts.push("local " + vTotal + "=5381");
+    parts.push("local " + vGagal + "=false");
+  }
 
-  parts.push(
-    vGen + "." + native.key + "=" + vReg
-  );
+  parts.push(vGen + "." + macro.key + "=" + vReg);
+  parts.push(cff);
 
   const callArgs = stateDummy ? "{},..." : "...";
 
-  parts.push(
-    "local " + vRet + "=table.pack(pcall(" +
-    "function(...) return (function(...) " +
-    code + " end)(" + callArgs + ") end,...))"
-  );
-  parts.push(
-    vGen + "." + native.key + "=nil"
-  );
+  if (macro.prechecks.length > 0) {
+    const codeBytes = Array.from(
+      new TextEncoder().encode(code)
+    );
+    const totalExpected = totalPrecheckMacro(
+      macro.prechecks
+    );
+    const saltSeed = randomSeedMacro();
+    const saltSeedShare = randomSeedMacro();
+    const saltSeedEnc = (
+      (saltSeed ^ saltSeedShare) >>> 0
+    );
+    const seed = (
+      (totalExpected ^ saltSeed) >>> 0
+    );
+    const keyBytes = keyBytesDariSeed(seed);
+    const saltCipher = randomSeedMacro();
+    const saltCipherShare = randomSeedMacro();
+    const saltCipherEnc = (
+      (saltCipher ^ saltCipherShare) >>> 0
+    );
+    const cipherBytes = encryptMacro(
+      codeBytes, keyBytes, saltCipher
+    );
+    const cipher = blokCipherMacro(
+      namaState, helper, cipherBytes
+    );
+    const checksum = hashBytesMacro(codeBytes);
+    const checksumShare = randomSeedMacro();
+    const checksumEnc = (
+      (checksum ^ checksumShare) >>> 0
+    );
+    const vSeed = namaBaru(namaState);
+    const vPlain = namaBaru(namaState);
+    const vChunk = namaBaru(namaState);
+
+    parts.push(
+      "if " + vGagal + " then " +
+      vGen + "." + macro.key + "=nil;" +
+      kodeWarn("precheck") +
+      ";return nil end"
+    );
+    parts.push(cipher.code);
+    parts.push(
+      "local " + vSeed + "=" + vXor + "(" +
+      vTotal + "," + vXor + "(" + saltSeedEnc +
+      "," + saltSeedShare + "))"
+    );
+    parts.push(
+      "local " + vPlain + "=" + helper.decrypt +
+      "(" + cipher.expr + "," + helper.keySeed +
+      "(" + vSeed + ")," + vXor + "(" +
+      saltCipherEnc + "," + saltCipherShare + "))"
+    );
+    parts.push(
+      "if " + helper.hashTeks + "(" + vPlain +
+      ")~=" + vXor + "(" + checksumEnc + "," +
+      checksumShare + ") then " +
+      vGen + "." + macro.key + "=nil;" +
+      kodeWarn("precheck") +
+      ";return nil end"
+    );
+    parts.push(
+      "local " + vChunk +
+      "=(loadstring or load)(" + vPlain + ")"
+    );
+    parts.push(
+      "if not " + vChunk + " then " +
+      vGen + "." + macro.key + "=nil;" +
+      kodeWarn("precheck") +
+      ";return nil end"
+    );
+    parts.push(
+      "local " + vRet + "=table.pack(pcall(" +
+      "function(...) return " + vChunk + "(" +
+      callArgs + ") end,...))"
+    );
+  } else {
+    parts.push(
+      "local " + vRet + "=table.pack(pcall(" +
+      "function(...) return (function(...) " +
+      code + " end)(" + callArgs + ") end,...))"
+    );
+  }
+
+  parts.push(vGen + "." + macro.key + "=nil");
   parts.push(
     "if not " + vRet + "[1] then error(" +
     vRet + "[2],0) end"
@@ -3980,6 +5702,10 @@ function bungkusNoVirtualize(code, native, stateDummy) {
 
   return "return(function(...) " +
     parts.join(";") + " end)(...)";
+}
+
+function bungkusNoVirtualize(code, macro, stateDummy) {
+  return bungkusMacro(code, macro, stateDummy);
 }
 
 function pisahStatement(src) {
@@ -4339,7 +6065,7 @@ function buatLineSplit(src, pakaiState, native) {
     statements = ["return nil"];
   }
 
-  const map = native && native.list.length > 0 ?
+  const map = native && macroAda(native) ?
     native.map : localTopLevel(statements);
   const namaState = {
     n: 0,
@@ -4381,7 +6107,7 @@ function buatLineSplit(src, pakaiState, native) {
     parts.push("local " + vStateArg + "=nil");
   }
 
-  if (native && native.list.length > 0) {
+  if (native && macroAda(native)) {
     parts.push(
       "local " + vRegNative +
       "=((getgenv and getgenv()) or _G)." +
@@ -4523,7 +6249,7 @@ function buatLineSplit(src, pakaiState, native) {
 }
 
 async function buatObfV3(src, pakaiJunk, exeOnly) {
-  const native = ekstrakNoVirtualize(src);
+  const native = ekstrakMacro(src);
   const lineCode = buatLineSplit(
     native.src, true, native
   );
@@ -4534,8 +6260,8 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
     v1Code, pakaiJunk, true, true
   );
 
-  const hasil = native.list.length > 0 ?
-    bungkusNoVirtualize(code, native, false) :
+  const hasil = macroAda(native) ?
+    bungkusMacro(code, native, false) :
     "return(function(...) " + code + " end)(...)";
 
   return "-- this code was obfuscator by " +
@@ -4544,7 +6270,7 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
 }
 
 async function buatObfV4(src, pakaiJunk, exeOnly) {
-  const native = ekstrakNoVirtualize(src);
+  const native = ekstrakMacro(src);
   const lineCode = buatLineSplit(
     native.src, true, native
   );
@@ -4556,8 +6282,8 @@ async function buatObfV4(src, pakaiJunk, exeOnly) {
     { doubleVM: true, guardian: true }
   );
 
-  const hasil = native.list.length > 0 ?
-    bungkusNoVirtualize(code, native, false) :
+  const hasil = macroAda(native) ?
+    bungkusMacro(code, native, false) :
     "return(function(...) " + code + " end)(...)";
 
   return "-- this code was obfuscator by " +
@@ -4656,17 +6382,22 @@ function pilihVersion(item) {
   if (version === "v2") {
     setStatus(
       "version nya v2, VM nya di server, " +
-      "key nya sekali pakai, LS_NO_VIRTUALIZE"
+      "key nya sekali pakai, macro LS"
     );
   } else if (version === "v3") {
     setStatus(
       "version nya v3, exe only, anti bot, " +
-      "rem VM, freeze frame, LS_NO_VIRTUALIZE"
+      "rem VM, freeze frame, macro LS"
     );
   } else if (version === "v4") {
     setStatus(
       "version nya v4, exe only, double VM, " +
-      "guardian vkey, freeze, LS_NO_VIRTUALIZE"
+      "guardian vkey, freeze, macro LS"
+    );
+  } else if (version === "v1") {
+    setStatus(
+      "version nya v1, macro LS_PRECHECK, " +
+      "LS_ENCSTRING, LS_ENCFUNC, LS_NO_VIRTUALIZE"
     );
   } else {
     setStatus("version nya " + version);
@@ -4716,7 +6447,7 @@ document.getElementById("buat").addEventListener(
       pilihTab("input");
 
       if (e.message &&
-          e.message.startsWith("LS_NO_VIRTUALIZE")) {
+          e.message.startsWith("LS_")) {
         setStatus(
           e.message + ", output ga di taro"
         );
