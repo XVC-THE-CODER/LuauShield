@@ -940,10 +940,144 @@ function buatVM(src) {
   return parts.join(";") + ";";
 }
 
-function buatObfV2(src, pakaiJunk, exeOnly) {
-  const vmCode = buatVM(src);
+function buatLoaderVM(buildId) {
+  const namaState = {
+    n: 0,
+    pakai: new Set()
+  };
+  const vUrl    = namaBaru(namaState);
+  const vRes    = namaBaru(namaState);
+  const vOk     = namaBaru(namaState);
+  const vData   = namaBaru(namaState);
+  const vSeed   = namaBaru(namaState);
+  const vSplit  = namaBaru(namaState);
+  const vKey    = namaBaru(namaState);
+  const vState  = namaBaru(namaState);
+  const vI      = namaBaru(namaState);
+  const vStream = namaBaru(namaState);
+  const vOut    = namaBaru(namaState);
+  const vPos    = namaBaru(namaState);
+  const vByte   = namaBaru(namaState);
+  const vK      = namaBaru(namaState);
+  const vChar   = namaBaru(namaState);
+  const vFn     = namaBaru(namaState);
 
-  return buatObfV1(vmCode, pakaiJunk, exeOnly);
+  const url = "https://" + domainWeb +
+    "/api/session?id=" + buildId;
+  const parts = [];
+
+  parts.push("local " + vUrl + "=" + luaLong(url));
+  parts.push("local " + vRes + "=nil");
+  parts.push(
+    "if game and game.HttpGet then " +
+    "local " + vOk + "," + vData +
+    "=pcall(function() return game:HttpGet(" +
+    vUrl + ") end);" +
+    "if " + vOk + " then " +
+    vRes + "=" + vData + " end end"
+  );
+  parts.push(
+    "if not " + vRes + " and request then " +
+    "local " + vOk + "," + vData +
+    "=pcall(function() return request({Url=" +
+    vUrl + ",Method=[[GET]]}) end);" +
+    "if " + vOk + " and " + vData + " then " +
+    vRes + "=" + vData + ".Body or " +
+    vData + ".body end end"
+  );
+  parts.push(
+    "if not " + vRes + " and HttpGet then " +
+    "local " + vOk + "," + vData +
+    "=pcall(function() return HttpGet(" +
+    vUrl + ") end);" +
+    "if " + vOk + " then " +
+    vRes + "=" + vData + " end end"
+  );
+  parts.push(
+    "if not " + vRes + " then return nil end"
+  );
+  parts.push(
+    "local " + vSeed + "=tonumber(string.match(" +
+    vRes + ",[[^%d+]]))"
+  );
+  parts.push(
+    "local " + vSplit + "=string.find(" +
+    vRes + ",string.char(10),1,true)"
+  );
+  parts.push(
+    "if not " + vSeed + " or not " + vSplit +
+    " then return nil end"
+  );
+  parts.push("local " + vKey + "={}");
+  parts.push("local " + vState + "=" + vSeed);
+  parts.push(
+    "for " + vI + "=1,32 do " +
+    vState + "=(" + vState +
+    "*1664525+1013904223)%4294967296;" +
+    vKey + "[" + vI + "]=math.floor(" +
+    vState + "/16777216)%256 end"
+  );
+  parts.push(
+    "local " + vStream + "=(" +
+    vKey + "[1]*37+" + vKey + "[2])%256"
+  );
+  parts.push("local " + vOut + "={}");
+  parts.push("local " + vPos + "=0");
+  parts.push(
+    "for " + vData + " in string.gmatch(" +
+    "string.sub(" + vRes + "," + vSplit +
+    "+1),[[%d+]]) do " +
+    vPos + "=" + vPos + "+1;" +
+    "local " + vByte + "=tonumber(" + vData + ");" +
+    "local " + vK + "=" + vKey + "[(" +
+    vPos + "-1)%32+1];" +
+    "local " + vChar + "=(" +
+    vByte + "-" + vK + "-" + vPos + "*17-" +
+    vStream + ")%256;" +
+    vStream + "=(" + vStream + "*33+" +
+    vByte + "+" + vK + ")%256;" +
+    vOut + "[#" + vOut + "+1]=string.char(" +
+    vChar + ") end"
+  );
+  parts.push(
+    "local " + vFn +
+    "=(loadstring or load)(table.concat(" +
+    vOut + "))"
+  );
+  parts.push(
+    "if not " + vFn + " then return nil end"
+  );
+  parts.push("return " + vFn + "(...)");
+
+  return parts.join(";") + ";";
+}
+
+async function buatObfV2(src, pakaiJunk, exeOnly) {
+  const vmCode = buatVM(src);
+  const res = await fetch(
+    "https://" + domainWeb + "/api/build",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ vm: vmCode })
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error("server build gagal");
+  }
+
+  const data = await res.json();
+
+  if (!data.id) {
+    throw new Error("build id ga ada");
+  }
+
+  const loader = buatLoaderVM(data.id);
+
+  return buatObfV1(loader, pakaiJunk, exeOnly);
 }
 
 function setStatus(t) {
@@ -1035,8 +1169,8 @@ function pilihVersion(item) {
 
   if (version === "v2") {
     setStatus(
-      "version nya v2, source nya di bungkus VM, " +
-      "luar nya tetap system v1"
+      "version nya v2, VM nya di server, " +
+      "key nya sekali pakai"
     );
   } else {
     setStatus("version nya " + version);
@@ -1045,7 +1179,7 @@ function pilihVersion(item) {
 
 document.getElementById("buat").addEventListener(
   "click",
-  function () {
+  async function () {
     if (!input.value.trim()) {
       output.value = "";
       pilihTab("input");
@@ -1063,7 +1197,7 @@ document.getElementById("buat").addEventListener(
           exe.checked
         );
       } else if (version === "v2") {
-        code = buatObfV2(
+        code = await buatObfV2(
           input.value,
           junk.checked,
           exe.checked
@@ -1072,7 +1206,16 @@ document.getElementById("buat").addEventListener(
     } catch (e) {
       output.value = "";
       pilihTab("input");
-      setStatus("test obf nya gagal, output ga di taro");
+
+      if (version === "v2") {
+        setStatus(
+          "server key nya ga bisa dihubungi, " +
+          "output ga di taro"
+        );
+      } else {
+        setStatus("test obf nya gagal, output ga di taro");
+      }
+
       return;
     }
 
@@ -1083,7 +1226,14 @@ document.getElementById("buat").addEventListener(
 
     output.value = code;
     pilihTab("output");
-    setStatus("udah jadi, test nya lolos, klik Copy");
+
+    if (version === "v2") {
+      setStatus(
+        "udah jadi, key nya sekali pakai, klik Copy"
+      );
+    } else {
+      setStatus("udah jadi, test nya lolos, klik Copy");
+    }
   }
 );
 
