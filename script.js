@@ -152,7 +152,8 @@ const warnCode = {
   "anti hook": 801,
   "guardian tolak": 901,
   "vkey ga ada": 902,
-  "vkey kepake": 903
+  "vkey kepake": 903,
+  "native ga ada": 1001
 };
 
 function kodeWarn(system) {
@@ -992,6 +993,19 @@ function testObfV1(src, enc, code) {
 }
 
 function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
+  const native = ekstrakNoVirtualize(src);
+
+  if (native.list.length > 0) {
+    const lineCode = buatLineSplit(
+      native.src, true, native
+    );
+    const code = buatObfV1(
+      lineCode, pakaiJunk, exeOnly, true
+    );
+
+    return bungkusNoVirtualize(code, native, true);
+  }
+
   const bytes = new TextEncoder().encode(src);
   const reversed = Array.from(bytes).reverse();
   const namaState = {
@@ -2504,12 +2518,20 @@ function buatLoaderVM(
 async function buatObfV2(
   src, pakaiJunk, exeOnly, pakaiState, opsi
 ) {
+  const native = ekstrakNoVirtualize(src);
+  let srcVM = src;
+
+  if (native.list.length > 0) {
+    srcVM = buatLineSplit(native.src, true, native);
+    pakaiState = true;
+  }
+
   const freezeKey = teksAcak(18);
   let guardian = null;
   let vmCode = null;
 
   if (opsi && opsi.doubleVM) {
-    const vm1Code = buatVM(src, pakaiState, freezeKey);
+    const vm1Code = buatVM(srcVM, pakaiState, freezeKey);
 
     guardian = {
       keyName: teksAcak(18),
@@ -2519,7 +2541,7 @@ async function buatObfV2(
       vm1Code, pakaiState, teksAcak(18), guardian
     );
   } else {
-    vmCode = buatVM(src, pakaiState, freezeKey);
+    vmCode = buatVM(srcVM, pakaiState, freezeKey);
   }
   const jumlahPart = Math.max(
     3,
@@ -2577,7 +2599,13 @@ async function buatObfV2(
     data.id, secretHash, pakaiState, freezeKey, guardian
   );
 
-  return buatObfV1(loader, pakaiJunk, exeOnly);
+  const code = buatObfV1(loader, pakaiJunk, exeOnly);
+
+  if (native.list.length > 0) {
+    return bungkusNoVirtualize(code, native, false);
+  }
+
+  return code;
 }
 
 function buatCFFStrong(namaState, blokList, skala) {
@@ -2877,6 +2905,1081 @@ function sigLua(tokens) {
       t.type === "number" ||
       t.type === "symbol";
   });
+}
+
+function namaLocalDari(sig, i) {
+  const hasil = [];
+
+  if (sig[i + 1] && sig[i + 1].text === "function") {
+    if (sig[i + 2] && sig[i + 2].type === "ident") {
+      hasil.push(sig[i + 2]);
+    }
+
+    return hasil;
+  }
+
+  let bracket = 0;
+  let angle = 0;
+  let mauNama = true;
+  let modeType = false;
+
+  for (let j = i + 1; j < sig.length; j++) {
+    const t = sig[j];
+
+    if (bracket === 0 && angle === 0 &&
+        (t.text === "=" || t.text === ";")) {
+      break;
+    }
+
+    if (bracket === 0 && angle === 0 &&
+        mauNama && t.type === "ident") {
+      hasil.push(t);
+      mauNama = false;
+    } else if (bracket === 0 && angle === 0 &&
+               t.text === ":") {
+      modeType = true;
+    } else if (bracket === 0 && angle === 0 &&
+               t.text === "," && modeType) {
+      modeType = false;
+      mauNama = true;
+    } else if (bracket === 0 && angle === 0 &&
+               t.text === "," && !mauNama) {
+      mauNama = true;
+    }
+
+    if (t.text === "(" || t.text === "{" ||
+        t.text === "[") {
+      bracket += 1;
+    }
+
+    if (t.text === ")" || t.text === "}" ||
+        t.text === "]") {
+      if (bracket === 0) {
+        break;
+      }
+
+      bracket -= 1;
+    }
+
+    if (modeType && t.text === "<") {
+      angle += 1;
+    }
+
+    if (modeType && t.text === ">" && angle > 0) {
+      angle -= 1;
+    }
+  }
+
+  return hasil;
+}
+
+function namaParamDari(sig, awal, akhir) {
+  const hasil = [];
+  let bracket = 0;
+  let angle = 0;
+  let mauNama = true;
+  let modeType = false;
+
+  for (let j = awal + 1; j < akhir; j++) {
+    const t = sig[j];
+
+    if (bracket === 0 && angle === 0 &&
+        mauNama && t.type === "ident") {
+      hasil.push(t);
+      mauNama = false;
+    } else if (bracket === 0 && angle === 0 &&
+               t.text === ":") {
+      modeType = true;
+    } else if (bracket === 0 && angle === 0 &&
+               t.text === ",") {
+      modeType = false;
+      mauNama = true;
+    }
+
+    if (t.text === "(" || t.text === "{" ||
+        t.text === "[") {
+      bracket += 1;
+    }
+
+    if (t.text === ")" || t.text === "}" ||
+        t.text === "]") {
+      bracket -= 1;
+    }
+
+    if (modeType && t.text === "<") {
+      angle += 1;
+    }
+
+    if (modeType && t.text === ">" && angle > 0) {
+      angle -= 1;
+    }
+  }
+
+  return hasil;
+}
+
+function namaForDari(sig, i) {
+  const hasil = [];
+  let modeType = false;
+
+  for (let j = i + 1; sig[j]; j++) {
+    const t = sig[j];
+
+    if (t.text === "=" || t.text === "in" ||
+        t.text === "do") {
+      break;
+    }
+
+    if (t.text === ":") {
+      modeType = true;
+    } else if (!modeType && t.type === "ident") {
+      hasil.push(t);
+    }
+  }
+
+  return hasil;
+}
+
+function akhirKurung(sig, awal) {
+  let depth = 0;
+
+  for (let i = awal; i < sig.length; i++) {
+    if (sig[i].text === "(") {
+      depth += 1;
+    }
+
+    if (sig[i].text === ")") {
+      depth -= 1;
+
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+function akhirPasangan(sig, awal) {
+  const buka = sig[awal].text;
+  const tutup = buka === "(" ? ")" :
+    buka === "{" ? "}" : "]";
+  let depth = 0;
+
+  for (let i = awal; i < sig.length; i++) {
+    if (sig[i].text === buka) {
+      depth += 1;
+    }
+
+    if (sig[i].text === tutup) {
+      depth -= 1;
+
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+
+  return sig.length - 1;
+}
+
+function akhirFunction(sig, awal) {
+  let depth = 0;
+  let pendingDo = 0;
+
+  for (let i = awal; i < sig.length; i++) {
+    const t = sig[i];
+
+    if (t.type !== "ident") {
+      continue;
+    }
+
+    if (t.text === "function" || t.text === "if" ||
+        t.text === "repeat") {
+      depth += 1;
+    } else if (t.text === "for" ||
+               t.text === "while") {
+      depth += 1;
+      pendingDo += 1;
+    } else if (t.text === "do") {
+      if (pendingDo > 0) {
+        pendingDo -= 1;
+      } else {
+        depth += 1;
+      }
+    } else if (t.text === "end" ||
+               t.text === "until") {
+      depth -= 1;
+
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+function localDiDalam(sig, batas, map) {
+  const stack = [{
+    locals: new Set(),
+    pendingDo: 0
+  }];
+
+  for (let i = 0; i < batas; i++) {
+    const t = sig[i];
+
+    if (t.type !== "ident") {
+      continue;
+    }
+
+    if (t.text === "function") {
+      const frame = {
+        locals: new Set(),
+        pendingDo: 0
+      };
+      let j = i + 1;
+
+      while (sig[j] && sig[j].text !== "(") {
+        if (sig[j].text === ":") {
+          frame.locals.add("self");
+        }
+
+        j += 1;
+      }
+
+      if (sig[j]) {
+        const tutup = akhirKurung(sig, j);
+
+        namaParamDari(sig, j, tutup).forEach(
+          function (p) {
+            frame.locals.add(p.text);
+          }
+        );
+        i = tutup;
+      }
+
+      stack.push(frame);
+    } else if (t.text === "if" ||
+               t.text === "repeat") {
+      stack.push({
+        locals: new Set(),
+        pendingDo: 0
+      });
+    } else if (t.text === "for" ||
+               t.text === "while") {
+      const frame = {
+        locals: new Set(),
+        pendingDo: 1
+      };
+
+      if (t.text === "for") {
+        namaForDari(sig, i).forEach(function (p) {
+          frame.locals.add(p.text);
+        });
+      }
+
+      stack.push(frame);
+    } else if (t.text === "do") {
+      const top = stack[stack.length - 1];
+
+      if (top.pendingDo > 0) {
+        top.pendingDo -= 1;
+      } else {
+        stack.push({
+          locals: new Set(),
+          pendingDo: 0
+        });
+      }
+    } else if (t.text === "end" ||
+               t.text === "until") {
+      if (stack.length > 1) {
+        stack.pop();
+      }
+    } else if (t.text === "else" ||
+               t.text === "elseif") {
+      if (stack.length > 1) {
+        stack[stack.length - 1].locals.clear();
+      }
+    } else if (t.text === "local" &&
+               stack.length > 1) {
+      namaLocalDari(sig, i).forEach(function (p) {
+        stack[stack.length - 1].locals.add(p.text);
+      });
+    }
+  }
+
+  const hasil = new Set();
+
+  stack.slice(1).forEach(function (frame) {
+    frame.locals.forEach(function (nama) {
+      if (!map[nama]) {
+        hasil.add(nama);
+      }
+    });
+  });
+
+  return hasil;
+}
+
+function cekMacro(sig, i) {
+  const buka = sig[i + 1];
+  const fn = sig[i + 2];
+
+  if (!buka || buka.text !== "(" ||
+      !fn || fn.text !== "function") {
+    throw new Error(
+      "LS_NO_VIRTUALIZE isi nya harus " +
+      "function literal"
+    );
+  }
+
+  const tutup = akhirKurung(sig, i + 1);
+  const akhirFn = akhirFunction(sig, i + 2);
+
+  if (tutup < 0 || akhirFn !== tutup - 1) {
+    throw new Error(
+      "LS_NO_VIRTUALIZE isi nya harus " +
+      "satu function literal"
+    );
+  }
+
+  return {
+    tutup: tutup,
+    akhirFn: akhirFn
+  };
+}
+
+function ekstrakNoVirtualize(src) {
+  const sig = sigLua(tokenLua(src));
+  const list = [];
+  const ganti = [];
+
+  for (let i = 0; i < sig.length; i++) {
+    const t = sig[i];
+
+    if (t.type !== "ident" ||
+        t.text !== "LS_NO_VIRTUALIZE") {
+      continue;
+    }
+
+    const prev = sig[i - 1];
+
+    if (prev && (prev.text === "." ||
+                 prev.text === ":")) {
+      continue;
+    }
+
+    const cek = cekMacro(sig, i);
+    let nama = "__lsnv" + teksAcak(6) + list.length;
+
+    while (src.includes(nama)) {
+      nama = "__lsnv" + teksAcak(6) + list.length;
+    }
+
+    list.push({
+      code: src.slice(
+        sig[i + 2].start,
+        sig[cek.akhirFn].end
+      ),
+      name: nama,
+      macroIdx: i
+    });
+    ganti.push({
+      start: t.start,
+      end: sig[cek.tutup].end,
+      name: nama
+    });
+    i = cek.tutup;
+  }
+
+  if (list.length === 0) {
+    return {
+      src: src,
+      list: list,
+      key: "",
+      map: null
+    };
+  }
+
+  let replaced = src;
+
+  for (let i = ganti.length - 1; i >= 0; i--) {
+    replaced = replaced.slice(0, ganti[i].start) +
+      ganti[i].name +
+      replaced.slice(ganti[i].end);
+  }
+
+  const map = localTopLevel(
+    pisahStatement(replaced)
+  );
+  const pakaiSlot = new Set(Object.values(map));
+
+  list.forEach(function (entry) {
+    let slot = teksAcak(6);
+
+    while (pakaiSlot.has(slot)) {
+      slot = teksAcak(6);
+    }
+
+    pakaiSlot.add(slot);
+    entry.slot = slot;
+    map[entry.name] = slot;
+    entry.capture = localDiDalam(
+      sig, entry.macroIdx, map
+    );
+
+    const cekNative = transformNative(
+      entry.code, map, "__lsenvcek"
+    );
+
+    cekNative.free.forEach(function (nama) {
+      if (entry.capture.has(nama)) {
+        throw new Error(
+          "LS_NO_VIRTUALIZE ga bisa capture local " +
+          nama + " di dalam function, taro di " +
+          "top level atau lewat parameter"
+        );
+      }
+    });
+  });
+
+  return {
+    src: replaced,
+    list: list,
+    key: teksAcak(18),
+    map: map
+  };
+}
+
+function stripNoVirtualize(code) {
+  let hasil = code;
+
+  while (true) {
+    const sig = sigLua(tokenLua(hasil));
+    let ketemu = false;
+
+    for (let i = 0; i < sig.length; i++) {
+      const t = sig[i];
+
+      if (t.type !== "ident" ||
+          t.text !== "LS_NO_VIRTUALIZE") {
+        continue;
+      }
+
+      const prev = sig[i - 1];
+
+      if (prev && (prev.text === "." ||
+                   prev.text === ":")) {
+        continue;
+      }
+
+      const cek = cekMacro(sig, i);
+      const isi = hasil.slice(
+        sig[i + 2].start,
+        sig[cek.akhirFn].end
+      );
+
+      hasil = hasil.slice(0, t.start) + isi +
+        hasil.slice(sig[cek.tutup].end);
+      ketemu = true;
+      break;
+    }
+
+    if (!ketemu) {
+      return hasil;
+    }
+  }
+}
+
+function akhirType(sig, awal) {
+  let i = awal;
+
+  function primary() {
+    if (!sig[i]) {
+      return;
+    }
+
+    if (sig[i].text === "{" ||
+        sig[i].text === "(" ||
+        sig[i].text === "[") {
+      i = akhirPasangan(sig, i) + 1;
+    } else {
+      i += 1;
+
+      while (sig[i] && sig[i].text === ".") {
+        i += 2;
+      }
+
+      if (sig[i] && sig[i].text === "<") {
+        let depth = 0;
+
+        while (sig[i]) {
+          if (sig[i].text === "<") {
+            depth += 1;
+          }
+
+          if (sig[i].text === ">") {
+            depth -= 1;
+          }
+
+          i += 1;
+
+          if (depth === 0) {
+            break;
+          }
+        }
+      }
+    }
+
+    while (sig[i] && sig[i].text === "?") {
+      i += 1;
+    }
+
+    if (sig[i] && sig[i].text === "->") {
+      i += 1;
+      primary();
+    }
+  }
+
+  primary();
+
+  while (sig[i] &&
+         (sig[i].text === "|" ||
+          sig[i].text === "&")) {
+    i += 1;
+    primary();
+  }
+
+  return i;
+}
+
+function angkaNative(teks) {
+  if (/^0[bB][01_]+$/.test(teks)) {
+    return hexAngka(parseInt(
+      teks.slice(2).replace(/_/g, ""), 2
+    ));
+  }
+
+  if (/^[0-9][0-9_]*$/.test(teks)) {
+    return hexAngka(Number(
+      teks.replace(/_/g, "")
+    ));
+  }
+
+  return teks;
+}
+
+function transformNative(code, map, vEnv) {
+  code = stripNoVirtualize(code);
+
+  const sig = sigLua(tokenLua(code));
+  const ganti = new Map();
+  const skip = new Set();
+  const free = new Set();
+  const pakai = new Set([vEnv]);
+
+  sig.forEach(function (t) {
+    if (t.type === "ident") {
+      pakai.add(t.text);
+    }
+  });
+  Object.keys(map || {}).forEach(function (nama) {
+    pakai.add(nama);
+  });
+
+  const namaState = {
+    n: 0,
+    pakai: pakai
+  };
+  const keyword = new Set([
+    "and", "or", "not", "in", "then", "do",
+    "else", "elseif", "end", "function", "local",
+    "for", "while", "repeat", "until", "return",
+    "break", "continue", "true", "false", "nil",
+    "goto"
+  ]);
+  const bracketSebelum = [];
+  const stackSebelum = [];
+  const bracketStack = [];
+
+  sig.forEach(function (t) {
+    bracketSebelum.push(bracketStack.length);
+    stackSebelum.push(bracketStack.slice());
+
+    if (t.text === "(" || t.text === "{" ||
+        t.text === "[") {
+      bracketStack.push(t.text);
+    }
+
+    if (t.text === ")" || t.text === "}" ||
+        t.text === "]") {
+      bracketStack.pop();
+    }
+  });
+
+  const stack = [{
+    locals: new Map(),
+    pendingDo: 0
+  }];
+  let pending = [];
+
+  function aktifPendingFrame(frame) {
+    const sisa = [];
+
+    pending.forEach(function (p) {
+      if (p.frame === frame) {
+        frame.locals.set(p.name, p.newName);
+      } else {
+        sisa.push(p);
+      }
+    });
+    pending = sisa;
+  }
+
+  function aktifPendingDiSini(i) {
+    const sisa = [];
+
+    pending.forEach(function (p) {
+      if (p.depth === stack.length &&
+          p.bracket === bracketSebelum[i]) {
+        p.frame.locals.set(p.name, p.newName);
+      } else {
+        sisa.push(p);
+      }
+    });
+    pending = sisa;
+  }
+
+  function deklarasi(token, frame, langsung, i) {
+    const baru = namaBaru(namaState);
+
+    ganti.set(token, baru);
+    skip.add(token);
+
+    if (langsung) {
+      frame.locals.set(token.text, baru);
+    } else {
+      pending.push({
+        frame: frame,
+        name: token.text,
+        newName: baru,
+        depth: stack.length,
+        bracket: bracketSebelum[i]
+      });
+    }
+  }
+
+  function resolveNama(nama) {
+    for (let f = stack.length - 1; f >= 0; f--) {
+      if (stack[f].locals.has(nama)) {
+        return stack[f].locals.get(nama);
+      }
+    }
+
+    return null;
+  }
+
+  function referensi(token) {
+    const baru = resolveNama(token.text);
+
+    if (baru) {
+      ganti.set(token, baru);
+    } else if (map && map[token.text]) {
+      ganti.set(
+        token, vEnv + "." + map[token.text]
+      );
+    } else {
+      free.add(token.text);
+    }
+  }
+
+  function skipTypeHeader(i) {
+    let bracket = 0;
+    let angle = 0;
+    let mode = false;
+
+    for (let j = i + 1; j < sig.length; j++) {
+      const t = sig[j];
+      const prev = sig[j - 1];
+      const antara = code.slice(prev.end, t.start);
+
+      if (bracket === 0 && angle === 0 &&
+          (t.text === "=" || t.text === ";" ||
+           t.text === "do")) {
+        break;
+      }
+
+      if (bracket === 0 && angle === 0 &&
+          antara.includes("\n") &&
+          prev.text !== "," && prev.text !== ":" &&
+          t.text !== "," && t.text !== "=") {
+        break;
+      }
+
+      if (mode) {
+        skip.add(t);
+      }
+
+      if (bracket === 0 && angle === 0 &&
+          t.text === ":") {
+        mode = true;
+        skip.add(t);
+      } else if (bracket === 0 && angle === 0 &&
+                 t.text === "," && mode) {
+        mode = false;
+        skip.delete(t);
+      }
+
+      if (t.text === "(" || t.text === "{" ||
+          t.text === "[") {
+        bracket += 1;
+      }
+
+      if (t.text === ")" || t.text === "}" ||
+          t.text === "]") {
+        if (bracket === 0) {
+          break;
+        }
+
+        bracket -= 1;
+      }
+
+      if (mode && t.text === "<") {
+        angle += 1;
+      }
+
+      if (mode && t.text === ">" && angle > 0) {
+        angle -= 1;
+      }
+    }
+  }
+
+  function batasStatement(i) {
+    const t = sig[i];
+    const prev = sig[i - 1];
+
+    if (!prev || pending.length === 0) {
+      return;
+    }
+
+    if (t.text === ";" || t.text === "end" ||
+        t.text === "else" || t.text === "elseif" ||
+        t.text === "until") {
+      aktifPendingDiSini(i);
+      return;
+    }
+
+    const prevAkhir =
+      prev.type === "ident" ||
+      prev.type === "number" ||
+      prev.type === "string" ||
+      prev.text === ")" || prev.text === "}" ||
+      prev.text === "]" || prev.text === "...";
+    const mulai = [
+      "local", "if", "for", "while", "repeat",
+      "do", "return", "break", "continue"
+    ];
+    const sambung = [
+      "and", "or", "in", "then", "do",
+      "else", "elseif", "end", "until"
+    ];
+
+    if (prevAkhir &&
+        (mulai.includes(t.text) ||
+         (t.type === "ident" &&
+          !sambung.includes(t.text)))) {
+      aktifPendingDiSini(i);
+    }
+  }
+
+  for (let i = 0; i < sig.length; i++) {
+    const t = sig[i];
+
+    batasStatement(i);
+
+    if (skip.has(t)) {
+      continue;
+    }
+
+    if (t.type === "number") {
+      ganti.set(t, angkaNative(t.text));
+      continue;
+    }
+
+    if (t.type !== "ident") {
+      continue;
+    }
+
+    if (t.text === "function") {
+      const frame = {
+        locals: new Map(),
+        pendingDo: 0
+      };
+      let j = i + 1;
+
+      while (sig[j] && sig[j].text !== "(") {
+        j += 1;
+      }
+
+      for (let k = i + 1; k < j; k++) {
+        const nt = sig[k];
+
+        if (nt.type === "ident" && k === i + 1 &&
+            !skip.has(nt)) {
+          referensi(nt);
+        }
+
+        if (nt.text === ":") {
+          frame.locals.set("self", "self");
+        }
+
+        skip.add(nt);
+      }
+
+      stack.push(frame);
+
+      if (sig[j]) {
+        const tutup = akhirKurung(sig, j);
+
+        namaParamDari(sig, j, tutup).forEach(
+          function (p) {
+            deklarasi(p, frame, true, i);
+          }
+        );
+
+        for (let k = j; k <= tutup; k++) {
+          skip.add(sig[k]);
+        }
+
+        if (sig[tutup + 1] &&
+            sig[tutup + 1].text === ":") {
+          const akhir = akhirType(sig, tutup + 2);
+
+          for (let k = tutup + 1; k < akhir; k++) {
+            skip.add(sig[k]);
+          }
+        }
+      }
+
+      continue;
+    }
+
+    if (t.text === "local") {
+      const isFunction = sig[i + 1] &&
+        sig[i + 1].text === "function";
+      const frame = stack[stack.length - 1];
+
+      namaLocalDari(sig, i).forEach(function (p) {
+        deklarasi(p, frame, isFunction, i);
+      });
+      skipTypeHeader(i);
+      continue;
+    }
+
+    if (t.text === "for") {
+      const frame = {
+        locals: new Map(),
+        pendingDo: 1
+      };
+
+      stack.push(frame);
+      namaForDari(sig, i).forEach(function (p) {
+        deklarasi(p, frame, false, i);
+      });
+      skipTypeHeader(i);
+      continue;
+    }
+
+    if (t.text === "while" || t.text === "if" ||
+        t.text === "repeat") {
+      stack.push({
+        locals: new Map(),
+        pendingDo: t.text === "while" ? 1 : 0
+      });
+      continue;
+    }
+
+    if (t.text === "do") {
+      const top = stack[stack.length - 1];
+
+      if (top.pendingDo > 0) {
+        top.pendingDo -= 1;
+        aktifPendingFrame(top);
+      } else {
+        stack.push({
+          locals: new Map(),
+          pendingDo: 0
+        });
+      }
+
+      continue;
+    }
+
+    if (t.text === "else" || t.text === "elseif") {
+      const top = stack[stack.length - 1];
+
+      top.locals.clear();
+      pending = pending.filter(function (p) {
+        return p.frame !== top;
+      });
+      continue;
+    }
+
+    if (t.text === "end" || t.text === "until") {
+      if (stack.length > 1) {
+        stack.pop();
+      }
+
+      continue;
+    }
+
+    if (keyword.has(t.text)) {
+      continue;
+    }
+
+    const prev = sig[i - 1];
+    const next = sig[i + 1];
+    const dalamTabel =
+      stackSebelum[i][
+        stackSebelum[i].length - 1
+      ] === "{";
+
+    if (prev && (prev.text === "." ||
+                 prev.text === ":" ||
+                 prev.text === "goto")) {
+      continue;
+    }
+
+    if (dalamTabel && next && next.text === "=" &&
+        prev && (prev.text === "{" ||
+                 prev.text === ",")) {
+      continue;
+    }
+
+    referensi(t);
+  }
+
+  function perluSpasi(prev, prevTeks, t, teks) {
+    if ((prev.type === "ident" ||
+         prev.type === "number") &&
+        (t.type === "ident" ||
+         t.type === "number")) {
+      return true;
+    }
+
+    const pasangan =
+      prevTeks.slice(-1) + teks.slice(0, 1);
+    const gabung = [
+      "--", "..", "==", "~=", "<=", ">=",
+      "//", "::", "+=", "-=", "*=", "/=",
+      "%=", "^="
+    ];
+
+    if (gabung.includes(pasangan)) {
+      return true;
+    }
+
+    if (prev.type === "number" &&
+        teks.startsWith(".")) {
+      return true;
+    }
+
+    if (prevTeks.endsWith(".") &&
+        t.type === "number") {
+      return true;
+    }
+
+    return false;
+  }
+
+  let hasil = "";
+
+  sig.forEach(function (t, i) {
+    const teks = ganti.get(t) || t.text;
+
+    if (i > 0) {
+      const prev = sig[i - 1];
+      const prevTeks = ganti.get(prev) || prev.text;
+
+      if (perluSpasi(prev, prevTeks, t, teks)) {
+        hasil += " ";
+      }
+    }
+
+    hasil += teks;
+  });
+
+  return {
+    code: hasil,
+    free: free
+  };
+}
+
+function bungkusNoVirtualize(code, native, stateDummy) {
+  const vGen = "_lsgen" + teksAcak(8);
+  const vReg = "_lsreg" + teksAcak(8);
+  const vEnv = "_lsenv" + teksAcak(8);
+  const vRet = "_lsret" + teksAcak(8);
+  const parts = [];
+
+  parts.push(
+    "local " + vGen +
+    "=(getgenv and getgenv()) or _G"
+  );
+  parts.push("local " + vEnv + "={}");
+  parts.push(
+    "local " + vReg + "={env=" + vEnv + "}"
+  );
+
+  native.list.forEach(function (entry, i) {
+    const hasil = transformNative(
+      entry.code, native.map, vEnv
+    );
+
+    hasil.free.forEach(function (nama) {
+      if (entry.capture && entry.capture.has(nama)) {
+        throw new Error(
+          "LS_NO_VIRTUALIZE ga bisa capture local " +
+          nama + " di dalam function, taro di " +
+          "top level atau lewat parameter"
+        );
+      }
+    });
+    parts.push(
+      vReg + "[" + (i + 1) + "]=" + hasil.code
+    );
+  });
+
+  parts.push(
+    vGen + "." + native.key + "=" + vReg
+  );
+
+  const callArgs = stateDummy ? "{},..." : "...";
+
+  parts.push(
+    "local " + vRet + "=table.pack(pcall(" +
+    "function(...) return (function(...) " +
+    code + " end)(" + callArgs + ") end,...))"
+  );
+  parts.push(
+    vGen + "." + native.key + "=nil"
+  );
+  parts.push(
+    "if not " + vRet + "[1] then error(" +
+    vRet + "[2],0) end"
+  );
+  parts.push(
+    "table.remove(" + vRet + ",1);" +
+    vRet + ".n=" + vRet + ".n-1"
+  );
+  parts.push(
+    "return (table.unpack or unpack)(" +
+    vRet + ",1," + vRet + ".n)"
+  );
+
+  return "return(function(...) " +
+    parts.join(";") + " end)(...)";
 }
 
 function pisahStatement(src) {
@@ -3229,14 +4332,15 @@ function ubahStatement(stmt, map, vEnv) {
   }).join("") + suffix;
 }
 
-function buatLineSplit(src, pakaiState) {
+function buatLineSplit(src, pakaiState, native) {
   let statements = pisahStatement(src);
 
   if (statements.length === 0) {
     statements = ["return nil"];
   }
 
-  const map = localTopLevel(statements);
+  const map = native && native.list.length > 0 ?
+    native.map : localTopLevel(statements);
   const namaState = {
     n: 0,
     pakai: new Set()
@@ -3251,6 +4355,7 @@ function buatLineSplit(src, pakaiState) {
   const vErr = namaBaru(namaState);
   const vPieceRet = namaBaru(namaState);
   const vDecoy = namaBaru(namaState);
+  const vRegNative = namaBaru(namaState);
   const parts = [];
 
   const pieces = statements.map(function (stmt) {
@@ -3276,7 +4381,25 @@ function buatLineSplit(src, pakaiState) {
     parts.push("local " + vStateArg + "=nil");
   }
 
-  parts.push("local " + vEnv + "={}");
+  if (native && native.list.length > 0) {
+    parts.push(
+      "local " + vRegNative +
+      "=((getgenv and getgenv()) or _G)." +
+      native.key + ";" +
+      "local " + vEnv + "=" + vRegNative +
+      " and " + vRegNative + ".env or {};" +
+      "if not " + vRegNative + " then " +
+      kodeWarn("native ga ada") +
+      ";return nil end;" +
+      native.list.map(function (entry, i) {
+        return vEnv + "." + entry.slot + "=" +
+          vRegNative + "[" + (i + 1) + "]";
+      }).join(";")
+    );
+  } else {
+    parts.push("local " + vEnv + "={}");
+  }
+
   parts.push(
     "local " + [
       vLs0, vSc0, vTc0, vFn, vErr, vPieceRet
@@ -3400,7 +4523,10 @@ function buatLineSplit(src, pakaiState) {
 }
 
 async function buatObfV3(src, pakaiJunk, exeOnly) {
-  const lineCode = buatLineSplit(src, true);
+  const native = ekstrakNoVirtualize(src);
+  const lineCode = buatLineSplit(
+    native.src, true, native
+  );
   const v1Code = buatObfV1(
     lineCode, pakaiJunk, false, true
   );
@@ -3408,14 +4534,20 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
     v1Code, pakaiJunk, true, true
   );
 
+  const hasil = native.list.length > 0 ?
+    bungkusNoVirtualize(code, native, false) :
+    "return(function(...) " + code + " end)(...)";
+
   return "-- this code was obfuscator by " +
     "LuauShield v3 ( https://" + domainWeb +
-    " )\n\n" +
-    "return(function(...) " + code + " end)(...)";
+    " )\n\n" + hasil;
 }
 
 async function buatObfV4(src, pakaiJunk, exeOnly) {
-  const lineCode = buatLineSplit(src, true);
+  const native = ekstrakNoVirtualize(src);
+  const lineCode = buatLineSplit(
+    native.src, true, native
+  );
   const v1Code = buatObfV1(
     lineCode, pakaiJunk, false, true
   );
@@ -3424,10 +4556,13 @@ async function buatObfV4(src, pakaiJunk, exeOnly) {
     { doubleVM: true, guardian: true }
   );
 
+  const hasil = native.list.length > 0 ?
+    bungkusNoVirtualize(code, native, false) :
+    "return(function(...) " + code + " end)(...)";
+
   return "-- this code was obfuscator by " +
     "LuauShield v4 ( https://" + domainWeb +
-    " )\n\n" +
-    "return(function(...) " + code + " end)(...)";
+    " )\n\n" + hasil;
 }
 
 function setStatus(t) {
@@ -3521,17 +4656,17 @@ function pilihVersion(item) {
   if (version === "v2") {
     setStatus(
       "version nya v2, VM nya di server, " +
-      "key nya sekali pakai"
+      "key nya sekali pakai, LS_NO_VIRTUALIZE"
     );
   } else if (version === "v3") {
     setStatus(
       "version nya v3, exe only, anti bot, " +
-      "rem VM, freeze frame"
+      "rem VM, freeze frame, LS_NO_VIRTUALIZE"
     );
   } else if (version === "v4") {
     setStatus(
       "version nya v4, exe only, double VM, " +
-      "guardian vkey, freeze frame"
+      "guardian vkey, freeze, LS_NO_VIRTUALIZE"
     );
   } else {
     setStatus("version nya " + version);
@@ -3580,8 +4715,14 @@ document.getElementById("buat").addEventListener(
       output.value = "";
       pilihTab("input");
 
-      if (version === "v2" || version === "v3" ||
-        version === "v4") {
+      if (e.message &&
+          e.message.startsWith("LS_NO_VIRTUALIZE")) {
+        setStatus(
+          e.message + ", output ga di taro"
+        );
+      } else if (version === "v2" ||
+                 version === "v3" ||
+                 version === "v4") {
         setStatus(
           "server key nya ga bisa dihubungi, " +
           e.message + ", output ga di taro"
