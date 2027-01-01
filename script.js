@@ -3,6 +3,7 @@ const output          = document.getElementById("output");
 const statusEl        = document.getElementById("status");
 const junk            = document.getElementById("junk");
 const exe             = document.getElementById("exe");
+const exeRow          = document.getElementById("exeRow");
 const copyBtn         = document.getElementById("copy");
 const tabInput        = document.getElementById("tabInput");
 const tabOutput       = document.getElementById("tabOutput");
@@ -116,6 +117,18 @@ function luaLong(s) {
   return "[" + eq + "[" + isi + "]" + eq + "]";
 }
 
+
+function kodeWarn(system) {
+  return "if warn then warn(" +
+    luaLong("[LuauShield] bug " + system) +
+    ") end";
+}
+
+function kodeWarnErr(system, vErr) {
+  return "if warn then warn(" +
+    luaLong("[LuauShield] bug " + system + " ") +
+    "..tostring(" + vErr + ")) end";
+}
 
 function hexAngka(n) {
   return "0x" + n.toString(16);
@@ -260,7 +273,8 @@ function buatCFF(namaState, vXor, blokList, skala) {
     "while " + vState + "~=0 do " +
     "local " + vFn + "=" + vHandler +
     "[" + vState + "];" +
-    "if not " + vFn + " then break end;" +
+    "if not " + vFn + " then " +
+    kodeWarn("cff handler") + ";break end;" +
     vState + "=" + vFn + "() or 0 end";
 }
 
@@ -401,7 +415,8 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
     "local " + vState + "=" + transisi(ids[0]) +
     ";" +
     "while " + vState + "~=0 do " + cabang +
-    "else " + vState + "=0 end end";
+    "else " + kodeWarn("cff ori state") + ";" +
+    vState + "=0 end end";
 }
 
 function ubahNumberHex(code) {
@@ -1084,20 +1099,31 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   if (exeOnly) {
     const vGame = namaBaru(namaState);
     const vSvc  = namaBaru(namaState);
+    const vOk   = namaBaru(namaState);
+    const vErr  = namaBaru(namaState);
 
     blokExe = [
       "local " + vGame + "=game",
-      "if not " + vGame + " then return 0 end",
+      "if not " + vGame + " then " +
+        kodeWarn("exe game ga ada") +
+        ";return 0 end",
       "local " + vSvc + "=" + vGame +
         "[string.char(" +
         angka([
           71, 101, 116, 83, 101,
           114, 118, 105, 99, 101
         ]) + ")]",
-      "if not " + vSvc + " then return 0 end",
-      vSvc + "(" + vGame + ",string.char(" +
+      "if not " + vSvc + " then " +
+        kodeWarn("exe service ga ada") +
+        ";return 0 end",
+      "local " + vOk + "," + vErr +
+        "=pcall(" + vSvc + "," + vGame +
+        ",string.char(" +
         angka([80, 108, 97, 121, 101, 114, 115]) +
-        "))"
+        "))",
+      "if not " + vOk + " then " +
+        kodeWarnErr("exe service", vErr) +
+        ";return 0 end"
     ].join(";");
   }
 
@@ -1177,6 +1203,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   );
 
   const vGenEnv = namaBaru(namaState);
+  const vErr    = namaBaru(namaState);
 
   const blokEnv =
     vEnv + "=getfenv and getfenv();" +
@@ -1204,9 +1231,14 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     "loadstring=loadstring or " + vFn;
 
   const blokLoad =
-    "if not " + vFn + " then return 0 end;" +
-    vRun + "=" + vFn + "(" + vText + ");" +
-    "if not " + vRun + " then return 0 end";
+    "if not " + vFn + " then " +
+    kodeWarn("v1 loadstring ga ada") +
+    ";return 0 end;" +
+    vRun + "," + vErr + "=" + vFn +
+    "(" + vText + ");" +
+    "if not " + vRun + " then " +
+    kodeWarnErr("v1 load", vErr) +
+    ";return 0 end";
 
   const blokRun =
     vRet + "=table.pack(" + vRun +
@@ -1233,7 +1265,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   );
   parts.push(
     "local " + [
-      vEnv, vFn, vGen, vRun, vRet, vAcc, vBits
+      vEnv, vFn, vGen, vRun, vRet, vAcc, vBits, vErr
     ].join(",")
   );
   const blokList = [];
@@ -1577,10 +1609,14 @@ function buatVM(src) {
 
   const blokCheck =
     "if type(string.char)~=[[function]] then " +
-    "return 0 end;" +
+    kodeWarn("vm string.char") +
+    ";return 0 end;" +
     "if type(table.concat)~=[[function]] then " +
-    "return 0 end;" +
-    "if not (loadstring or load) then return 0 end;" +
+    kodeWarn("vm table.concat") +
+    ";return 0 end;" +
+    "if not (loadstring or load) then " +
+    kodeWarn("vm loadstring ga ada") +
+    ";return 0 end;" +
     vPc + "=" + posOf[0];
 
   const vKode = namaBaru(namaState);
@@ -1637,6 +1673,7 @@ function buatVM(src) {
     " then " +
     "if " + vR + "[2]~=" + vA + "[" + vPc +
     "] then " +
+    kodeWarn("vm checksum") + ";" +
     vPc + "=" + vB + "[" + vPc + "] " +
     "else " + vPc + "=" + vN + "[" + vPc +
     "] end " +
@@ -1646,7 +1683,8 @@ function buatVM(src) {
     "(loadstring or load)(" +
     vR + "[" + vB + "[" + vPc + "]]);" +
     "if not " + vR + "[" + vA + "[" + vPc +
-    "]] then return 0 end;" +
+    "]] then " + kodeWarn("vm load") +
+    ";return 0 end;" +
     vPc + "=" + vN + "[" + vPc + "] " +
     "elseif " + vKode + "==" + opcode.call +
     " then " +
@@ -1660,8 +1698,10 @@ function buatVM(src) {
     vRet + "=" + vR + "[" + vA + "[" + vPc + "]];" +
     vPc + "=0 " +
     "elseif " + vKode + "==" + opcode.fail +
-    " then " + vPc + "=0 " +
-    "else " + vPc + "=0 end";
+    " then " + kodeWarn("vm fail") + ";" +
+    vPc + "=0 " +
+    "else " + kodeWarn("vm opcode") + ";" +
+    vPc + "=0 end";
 
   const blokPcInit =
     "if not " + vR + "[1] then " +
@@ -1754,7 +1794,7 @@ function buatVM(src) {
   return ubahNumberHex(parts.join(";") + ";");
 }
 
-function buatLoaderVM(buildId) {
+function buatLoaderVM(buildId, fakeKey) {
   const namaState = {
     n: 0,
     pakai: new Set()
@@ -1812,7 +1852,9 @@ function buatLoaderVM(buildId) {
       vUrl + ") end);" +
       "if " + vOk + " then " +
       vRes + "=" + vData + " end end",
-    "if not " + vRes + " then return 0 end"
+    "if not " + vRes + " then " +
+      kodeWarn("loader fetch session") +
+      ";return 0 end"
   ].join(";");
 
   const blokParseKey = [
@@ -1821,7 +1863,8 @@ function buatLoaderVM(buildId) {
     vSplit + "=string.find(" +
       vRes + ",string.char(10),1,true)",
     "if not " + vSeed + " or not " + vSplit +
-      " then return 0 end",
+      " then " + kodeWarn("loader session key") +
+      ";return 0 end",
     vKey + "={}",
     vState + "=" + vSeed,
     "for " + vI + "=1,32 do " +
@@ -1859,7 +1902,9 @@ function buatLoaderVM(buildId) {
   const blokLoad = [
     vFn + "=(loadstring or load)(table.concat(" +
       vOut + "))",
-    "if not " + vFn + " then return 0 end"
+    "if not " + vFn + " then " +
+      kodeWarn("loader vm load") +
+      ";return 0 end"
   ].join(";");
 
   const blokRun =
@@ -1899,6 +1944,13 @@ function buatLoaderVM(buildId) {
       vOut, vPos, vFn, vRet, vData, vIter
     ].join(",")
   );
+
+  if (fakeKey) {
+    parts.push(
+      buatFakeCrashMulai(namaState, fakeKey)
+    );
+  }
+
   const junkListLoader = buatJunkFuse(
     namaState, vXor, 15, 512
   );
@@ -1949,7 +2001,7 @@ function buatLoaderVM(buildId) {
   return ubahNumberHex(parts.join(";") + ";");
 }
 
-async function buatObfV2(src, pakaiJunk, exeOnly) {
+async function buatObfV2(src, pakaiJunk, exeOnly, fakeKey) {
   const vmCode = buatVM(src);
   const res = await fetch(
     "https://" + domainWeb + "/api/build",
@@ -1985,7 +2037,7 @@ async function buatObfV2(src, pakaiJunk, exeOnly) {
     throw new Error("build id ga ada");
   }
 
-  const loader = buatLoaderVM(data.id);
+  const loader = buatLoaderVM(data.id, fakeKey);
 
   return buatObfV1(loader, pakaiJunk, exeOnly);
 }
@@ -2118,54 +2170,177 @@ function buatCFFStrong(namaState, blokList, skala) {
     ";" +
     "while " + vStateA + "~=0 and " +
     vStateB + "~=0 do " + cabang +
-    "else " + vStateA + "=0;" +
-    vStateB + "=0 end end";
+    "else " + kodeWarn("cffstrong state") + ";" +
+    vStateA + "=0;" + vStateB + "=0 end end";
 }
 
-function buatFakeCrash(namaState, skala) {
-  const vJudul = namaBaru(namaState);
-  const vPesan = namaBaru(namaState);
-  const vOk    = namaBaru(namaState);
-  const vKode  = namaBaru(namaState);
-  const vGui   = namaBaru(namaState);
+function buatFakeCrashMulai(namaState, fakeKey) {
+  const vEnv    = namaBaru(namaState);
+  const vSet    = namaBaru(namaState);
+  const vGet    = namaBaru(namaState);
+  const vOld    = namaBaru(namaState);
+  const vOk     = namaBaru(namaState);
+  const vErr    = namaBaru(namaState);
+  const vMulai  = namaBaru(namaState);
+  const vTmpOk  = namaBaru(namaState);
+  const vTmpVal = namaBaru(namaState);
 
-  const blokJudul =
-    vJudul + "=[[LuauShield Crash]];" +
-    vPesan + "=[[fake crash, obf bekerja]];" +
-    vKode + "=0";
+  return "do " +
+    "local " + vEnv +
+    "=(getgenv and getgenv()) or _G;" +
+    "local " + vSet +
+    "=setfpscap or set_fps_cap or " +
+    vEnv + "[ [[setfpscap]] ] or " +
+    vEnv + "[ [[set_fps_cap]] ];" +
+    "local " + vGet +
+    "=getfpscap or get_fps_cap or " +
+    vEnv + "[ [[getfpscap]] ] or " +
+    vEnv + "[ [[get_fps_cap]] ];" +
+    "local " + vOld + "=60;" +
+    "if " + vGet + " then local " +
+    vTmpOk + "," + vTmpVal +
+    "=pcall(" + vGet + ");" +
+    "if " + vTmpOk + " and type(" + vTmpVal +
+    ")==[[number]] and " + vTmpVal + ">0 then " +
+    vOld + "=" + vTmpVal + " end end;" +
+    "local " + vMulai +
+    "=(tick and tick()) or os.clock();" +
+    "local " + vOk + "=false;" +
+    "local " + vErr + ";" +
+    "if " + vSet + " then " +
+    vOk + "," + vErr + "=pcall(" +
+    vSet + ",0.5);" +
+    "if not " + vOk + " then " +
+    kodeWarnErr("fake crash set fps", vErr) +
+    " end else " +
+    kodeWarn("fake crash setfpscap ga ada") +
+    " end;" +
+    vEnv + "[ " + luaLong(fakeKey) + " ]={" +
+    "set=" + vSet + ",old=" + vOld +
+    ",mulai=" + vMulai + ",ok=" + vOk + "};" +
+    "if task and task.spawn and task.wait and " +
+    vSet + " and " + vOk + " then " +
+    "task.spawn(function() task.wait(4);" +
+    "pcall(" + vSet + "," + vOld + ") end) end " +
+    "end";
+}
 
-  const blokNotif =
+function buatFakeCrash(namaState, skala, fakeKey) {
+  const key = fakeKey || "LuauShieldFake";
+  const vEnv    = namaBaru(namaState);
+  const vData   = namaBaru(namaState);
+  const vSet    = namaBaru(namaState);
+  const vOld    = namaBaru(namaState);
+  const vMulai  = namaBaru(namaState);
+  const vSisa   = namaBaru(namaState);
+  const vOk     = namaBaru(namaState);
+  const vErr    = namaBaru(namaState);
+  const vTmpOk  = namaBaru(namaState);
+  const vTmpErr = namaBaru(namaState);
+
+  const blokData =
+    vEnv + "=(getgenv and getgenv()) or _G;" +
+    vData + "=" + vEnv + "[ " +
+    luaLong(key) + " ];" +
+    "if " + vData + " then " +
+    vSet + "=" + vData + ".set;" +
+    vOld + "=" + vData + ".old;" +
+    vMulai + "=" + vData + ".mulai;" +
+    vOk + "=" + vData + ".ok " +
+    "else " +
+    kodeWarn("fake crash data ga ada") + ";" +
+    vSet + "=setfpscap or set_fps_cap or " +
+    vEnv + "[ [[setfpscap]] ];" +
+    vOld + "=60;" +
+    vMulai + "=(tick and tick()) or os.clock();" +
     vOk + "=false;" +
-    "if game then " +
-    vOk + "=pcall(function() " +
-    "local " + vGui +
-    "=game:GetService([[StarterGui]]);" +
-    vGui + ":SetCore([[SendNotification]]," +
-    "{Title=" + vJudul + ",Text=" + vPesan +
-    ",Duration=3}) end) end";
+    "if " + vSet + " then " +
+    vOk + "," + vErr + "=pcall(" +
+    vSet + ",0.5);" +
+    "if not " + vOk + " then " +
+    kodeWarnErr("fake crash set fps", vErr) +
+    " end else " +
+    kodeWarn("fake crash setfpscap ga ada") +
+    " end end";
 
-  const blokPrint =
-    "if not " + vOk + " then print(" +
-    vJudul + "..[[ - ]].." + vPesan + ") end;" +
-    "if warn then warn(" + vPesan + ") end";
+  const blokHitung =
+    vSisa + "=4-(((tick and tick()) or " +
+    "os.clock())-" + vMulai + ");" +
+    "if " + vSisa + "<0 then " +
+    kodeWarn("obf lewat 4 detik") + ";" +
+    vSisa + "=0 end";
 
-  const blokKode =
-    vKode + "=(" + vKode + "*33+#" + vPesan +
-    ")%997;" +
-    "if " + vKode + "==12345 then error(" +
-    vPesan + ") end";
+  const blokTunggu =
+    "if " + vSisa + ">0 then " +
+    "if task and task.wait then task.wait(" +
+    vSisa + ") " +
+    "elseif wait then wait(" + vSisa + ") " +
+    "else local " + vTmpOk + "=os.clock()+" +
+    vSisa + ";while os.clock()<" + vTmpOk +
+    " do end end end";
+
+  const blokRestore =
+    "if " + vSet + " and " + vOk +
+    " then local " + vTmpOk + "," + vTmpErr +
+    "=pcall(" + vSet + "," + vOld + ");" +
+    "if not " + vTmpOk + " then " +
+    kodeWarnErr("fake crash restore fps", vTmpErr) +
+    " end end;" +
+    "if " + vEnv + " then " + vEnv +
+    "[ " + luaLong(key) + " ]=nil end";
 
   return "local " + [
-    vJudul, vPesan, vOk, vKode
+    vEnv, vData, vSet, vOld,
+    vMulai, vSisa, vOk, vErr
   ].join(",") + ";" +
     buatCFFStrong(
       namaState,
-      [blokJudul, blokNotif, blokPrint, blokKode],
+      [blokData, blokHitung, blokTunggu, blokRestore],
       skala
     );
 }
 
-function buatLineSplit(src) {
+function buatSambungIfElse(
+  namaState, vGabung, vars, vSep, awal
+) {
+  const vState = namaBaru(namaState);
+  const entries = vars.map(function (v, i) {
+    const urutan = awal + i + 1;
+    const sambung = awal + i === 0 ?
+      vGabung + "=" + v :
+      vGabung + "=" + vGabung + ".." +
+        vSep + ".." + v;
+
+    return {
+      urutan: urutan,
+      code: sambung + ";" +
+        vState + "=" + (urutan + 1)
+    };
+  });
+
+  for (let i = entries.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = entries[i];
+
+    entries[i] = entries[j];
+    entries[j] = tmp;
+  }
+
+  const cabang = entries.map(function (entry, i) {
+    const awalCabang = i === 0 ? "if " : "elseif ";
+
+    return awalCabang + vState + "==" +
+      entry.urutan + " then " + entry.code + " ";
+  }).join("");
+
+  return "local " + vState + "=" + (awal + 1) +
+    ";while " + vState + "<=" +
+    (awal + vars.length) + " do " + cabang +
+    "else " + kodeWarn("sambung line state") +
+    ";break end end";
+}
+
+function buatLineSplit(src, fakeKey) {
   const lines = src.split(/\r\n|\r|\n/);
   const namaState = {
     n: 0,
@@ -2180,6 +2355,7 @@ function buatLineSplit(src) {
     });
     const vSep = namaBaru(namaState);
     const vFn = namaBaru(namaState);
+    const vErr = namaBaru(namaState);
 
     vars.forEach(function (v, i) {
       parts.push(
@@ -2189,18 +2365,22 @@ function buatLineSplit(src) {
     parts.push(
       "local " + vSep + "=string.char(10)"
     );
+    parts.push("local " + vGabung + "=[[]]");
+    parts.push(buatSambungIfElse(
+      namaState, vGabung, vars, vSep, 0
+    ));
     parts.push(
-      "local " + vGabung + "=" +
-      vars.join(".." + vSep + "..")
+      "local " + vFn + "," + vErr +
+      "=(loadstring or load)(" + vGabung + ")"
     );
     parts.push(
-      "local " + vFn + "=(loadstring or load)(" +
-      vGabung + ")"
+      "if not " + vFn + " then " +
+      kodeWarnErr("line load", vErr) +
+      ";return nil end"
     );
-    parts.push(
-      "if not " + vFn + " then return nil end"
-    );
-    parts.push(buatFakeCrash(namaState, src.length));
+    parts.push(buatFakeCrash(
+      namaState, src.length, fakeKey
+    ));
     parts.push("return " + vFn + "(...)");
 
     return parts.join(";");
@@ -2208,6 +2388,7 @@ function buatLineSplit(src) {
 
   const vSep = namaBaru(namaState);
   const vFn = namaBaru(namaState);
+  const vErr = namaBaru(namaState);
 
   parts.push("local " + vSep + "=string.char(10)");
   parts.push("local " + vGabung + "=[[]]");
@@ -2216,7 +2397,7 @@ function buatLineSplit(src) {
     const grup = lines.slice(awal, awal + 40);
     const grupState = {
       n: 0,
-      pakai: new Set([vGabung, vSep, vFn])
+      pakai: new Set([vGabung, vSep, vFn, vErr])
     };
     const vars = grup.map(function () {
       return namaBaru(grupState);
@@ -2229,39 +2410,38 @@ function buatLineSplit(src) {
       );
     });
 
-    const gabungGrup = vars.join(
-      ".." + vSep + ".."
-    );
-
-    isi.push(
-      vGabung + "=" + vGabung + ".." +
-      (awal === 0 ?
-        gabungGrup :
-        vSep + ".." + gabungGrup)
-    );
+    isi.push(buatSambungIfElse(
+      grupState, vGabung, vars, vSep, awal
+    ));
     parts.push("do " + isi.join(";") + " end");
   }
 
   parts.push(
-    "local " + vFn + "=(loadstring or load)(" +
-    vGabung + ")"
+    "local " + vFn + "," + vErr +
+    "=(loadstring or load)(" + vGabung + ")"
   );
   parts.push(
-    "if not " + vFn + " then return nil end"
+    "if not " + vFn + " then " +
+    kodeWarnErr("line load", vErr) +
+    ";return nil end"
   );
-  parts.push(buatFakeCrash(namaState, src.length));
+  parts.push(buatFakeCrash(
+    namaState, src.length, fakeKey
+  ));
   parts.push("return " + vFn + "(...)");
 
   return parts.join(";");
 }
 
 async function buatObfV3(src, pakaiJunk, exeOnly) {
-  const lineCode = buatLineSplit(src);
+  const fakeKey = "LuauShield_" +
+    teksAcak(16) + acak(1000, 9999);
+  const lineCode = buatLineSplit(src, fakeKey);
   const v1Code = buatObfV1(
     lineCode, pakaiJunk, false
   );
   const code = await buatObfV2(
-    v1Code, pakaiJunk, exeOnly
+    v1Code, pakaiJunk, true, fakeKey
   );
 
   return "-- this code was obfuscator by " +
@@ -2356,6 +2536,7 @@ function pilihVersion(item) {
   });
 
   tutupVersion();
+  exeRow.hidden = version === "v3";
 
   if (version === "v2") {
     setStatus(
@@ -2364,8 +2545,8 @@ function pilihVersion(item) {
     );
   } else if (version === "v3") {
     setStatus(
-      "version nya v3, line dipisah digabung, " +
-      "fake crash nya aktif"
+      "version nya v3, exe only selalu aktif, " +
+      "fake crash fps 0.5"
     );
   } else {
     setStatus("version nya " + version);
@@ -2401,7 +2582,7 @@ document.getElementById("buat").addEventListener(
         code = await buatObfV3(
           input.value,
           junk.checked,
-          exe.checked
+          true
         );
       }
     } catch (e) {
