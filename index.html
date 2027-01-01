@@ -27,7 +27,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0"
     />
-    <title>OBF V1</title>
+    <title>Luau Shield</title>
 
     <style>
       * {
@@ -78,8 +78,9 @@
         box-shadow:
           6px 6px 0 #bdbdbd,
           12px 12px 0 #8f8f8f;
-        font-size: 24px;
+        font-size: 22px;
         font-weight: 800;
+        letter-spacing: 1px;
         transform: rotate(-3deg);
       }
 
@@ -92,7 +93,7 @@
         margin: 0;
         font-size: 34px;
         line-height: 1;
-        letter-spacing: 2px;
+        letter-spacing: 1px;
       }
 
       .title p {
@@ -219,19 +220,104 @@
         box-shadow: 0 1px 0 #777;
       }
 
-      .btn.copy {
+      .btn.small {
         padding: 8px 14px;
         border-radius: 10px;
+        box-shadow: 0 4px 0 #111;
+      }
+
+      .btn.small:hover {
+        box-shadow: 0 5px 0 #111;
+      }
+
+      .btn.small:active {
+        box-shadow: 0 1px 0 #111;
+        transform: translateY(3px);
+      }
+
+      .dark .btn.small {
         box-shadow: 0 4px 0 #777;
       }
 
-      .btn.copy:hover {
+      .dark .btn.small:hover {
         box-shadow: 0 5px 0 #777;
       }
 
-      .btn.copy:active {
+      .dark .btn.small:active {
         box-shadow: 0 1px 0 #777;
-        transform: translateY(3px);
+      }
+
+      .dropdown {
+        position: relative;
+      }
+
+      .btn.version {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .version-label {
+        color: #666;
+      }
+
+      .chev {
+        width: 9px;
+        height: 9px;
+        border-right: 3px solid #111;
+        border-bottom: 3px solid #111;
+        transform: rotate(45deg) translateY(-2px);
+        transition: transform 0.15s;
+      }
+
+      .dropdown.open .chev {
+        transform: rotate(225deg) translateY(-2px);
+      }
+
+      .dropdown-menu {
+        position: absolute;
+        top: calc(100% + 12px);
+        right: 0;
+        z-index: 20;
+        min-width: 100%;
+        padding: 8px;
+        background: #fff;
+        border: 2px solid #111;
+        border-radius: 14px;
+        box-shadow:
+          0 7px 0 #111,
+          0 18px 30px rgba(0, 0, 0, 0.18);
+      }
+
+      .dropdown-menu[hidden] {
+        display: none;
+      }
+
+      .dropdown-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        width: 100%;
+        padding: 11px 12px;
+        color: #111;
+        background: #fff;
+        border: 2px solid transparent;
+        border-radius: 10px;
+        font: inherit;
+        font-weight: 800;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .dropdown-item:hover {
+        background: #eee;
+      }
+
+      .dropdown-item.selected {
+        color: #fff;
+        background: #111;
+        border-color: #111;
       }
 
       .grid {
@@ -262,16 +348,6 @@
         margin: 0;
         font-size: 18px;
         letter-spacing: 1px;
-      }
-
-      .head span {
-        padding: 5px 10px;
-        color: #777;
-        background: #eee;
-        border: 2px solid #111;
-        border-radius: 10px;
-        font-size: 13px;
-        font-weight: 800;
       }
 
       textarea {
@@ -357,6 +433,19 @@
           grid-column: 1 / -1;
           margin-left: 0;
         }
+
+        .dropdown {
+          grid-column: 1 / -1;
+        }
+
+        .btn.version {
+          justify-content: center;
+        }
+
+        .dropdown-menu {
+          right: 0;
+          left: 0;
+        }
       }
     </style>
   </head>
@@ -364,10 +453,10 @@
   <body>
     <main class="wrap">
       <header class="top">
-        <div class="logo">V1</div>
+        <div class="logo">LS</div>
 
         <div class="title">
-          <h1>OBF V1</h1>
+          <h1>Luau Shield</h1>
           <p>Lua / Luau</p>
         </div>
 
@@ -391,20 +480,47 @@
           Buat Obf
         </button>
 
-        <button class="btn" id="contoh" type="button">
-          Contoh
-        </button>
+        <div class="dropdown" id="versionDropdown">
+          <button
+            class="btn version"
+            id="versionBtn"
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+          >
+            <span class="version-label">Version</span>
+            <strong id="versionValue">v1</strong>
+            <span class="chev"></span>
+          </button>
 
-        <button class="btn" id="hapus" type="button">
-          Hapus
-        </button>
+          <div
+            class="dropdown-menu"
+            id="versionMenu"
+            role="listbox"
+            hidden
+          >
+            <button
+              class="dropdown-item selected"
+              type="button"
+              role="option"
+              aria-selected="true"
+              data-version="v1"
+            >
+              <span>v1</span>
+              <span class="tick">✓</span>
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="grid">
         <div class="panel box">
           <div class="head">
             <h2>Input</h2>
-            <span id="inCount">0 char</span>
+
+            <button class="btn small" id="hapus" type="button">
+              Hapus
+            </button>
           </div>
 
           <textarea
@@ -418,7 +534,7 @@
           <div class="head">
             <h2>Output</h2>
 
-            <button class="btn copy" id="copy" type="button">
+            <button class="btn small" id="copy" type="button">
               Copy
             </button>
           </div>
