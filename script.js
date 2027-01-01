@@ -17,6 +17,20 @@ const versionBtn      = document.getElementById("versionBtn");
 const versionMenu     = document.getElementById("versionMenu");
 const versionValue    = document.getElementById("versionValue");
 const versionItems    = document.querySelectorAll("[data-version]");
+const downloadBtn     = document.getElementById("download");
+const menuBtn         = document.getElementById("menuBtn");
+const drawer          = document.getElementById("drawer");
+const drawerOverlay   = document.getElementById("drawerOverlay");
+const closeDrawerBtn  = document.getElementById("closeDrawer");
+const pageHome        = document.getElementById("pageHome");
+const pageGenerate    = document.getElementById("pageGenerate");
+const pageMacros      = document.getElementById("pageMacros");
+const navHome         = document.getElementById("navHome");
+const navGenerate     = document.getElementById("navGenerate");
+const navMacros       = document.getElementById("navMacros");
+const letsStartBtn    = document.getElementById("letsStart");
+const themeDarkBtn    = document.getElementById("themeDark");
+const themeLightBtn   = document.getElementById("themeLight");
 
 let version = "v4";
 
@@ -160,7 +174,9 @@ const warnCode = {
   "native ga ada": 1001,
   "precheck": 1101,
   "encstring": 1102,
-  "encfunc": 1103
+  "encfunc": 1103,
+  "crash": 710,
+  "assume": 1104
 };
 
 function kodeWarn(system) {
@@ -3424,11 +3440,24 @@ function localDiDalam(sig, batas, map) {
 
 const macroJenis = {
   LS_NO_VIRTUALIZE: "native",
+  LS_JIT: "native",
+  LS_JIT_MAX: "native",
+  LS_OMIT: "native",
   LS_PRECHECK: "precheck",
   LS_ENCSTRING: "encstring",
+  LS_ENCSTR: "encstring",
+  LS_STRENC: "encstring",
+  LS_ENC_STR: "encstring",
   LS_ENCRYPT_STRING: "encstring",
   LS_ENCFUNC: "encfunc",
-  LS_ENCRYPT_FUNCTION: "encfunc"
+  LS_ENC_FUNC: "encfunc",
+  LS_ENCRYPT_FUNCTION: "encfunc",
+  LS_CRASH: "crash",
+  LS_ENCNUM: "encnum",
+  LS_NUMENC: "encnum",
+  LS_OPAQUE: "opaque",
+  LS_ASSUME: "assume",
+  LS_REWRITE: "rewrite"
 };
 
 function macroAda(macro) {
@@ -3896,7 +3925,11 @@ function cariShimMacro(sig) {
         continue;
       }
 
-      if (macroJenis[t.text] || t.text === "LS_OBFUSCATED") {
+      if (
+        macroJenis[t.text] ||
+        t.text === "LS_OBFUSCATED" ||
+        t.text === "LS_LINE"
+      ) {
         if (j !== i + 2) {
           adaMacro = true;
         }
@@ -4047,9 +4080,46 @@ function ekstrakMacro(src) {
       continue;
     }
 
+    if (t.text === "LS_LINE" && !member) {
+      if (
+        (next && (next.text === "=" || next.text === "(")) ||
+        (prev && prev.text === "local")
+      ) {
+        throw new Error(
+          "LS_LINE is a number value, do not call or " +
+          "assign it outside the if not LS_OBFUSCATED shim"
+        );
+      }
+
+      const line = src.slice(0, t.start)
+        .split("\n").length;
+
+      gantiLain.push({
+        start: t.start,
+        end: t.end,
+        text: String(line)
+      });
+      continue;
+    }
+
     const jenis = macroJenis[t.text];
 
-    if (!jenis || member) {
+    if (!jenis) {
+      if (
+        !member &&
+        t.text.startsWith("LS_") &&
+        next && next.text === "("
+      ) {
+        throw new Error(
+          t.text + " is not a Luau Shield macro, check " +
+          "the Macros tab"
+        );
+      }
+
+      continue;
+    }
+
+    if (member) {
       continue;
     }
 
@@ -4101,13 +4171,15 @@ function ekstrakMacro(src) {
       stringBytes: null,
       expected: null,
       isArray: false,
-      directive: false
+      directive: false,
+      nilai: null,
+      boolValue: null
     };
 
     if (jenis === "native") {
       if (args.length !== 1) {
         throw new Error(
-          "LS_NO_VIRTUALIZE argument must be 1 function"
+          t.text + " argument must be 1 function"
         );
       }
 
@@ -4164,7 +4236,7 @@ function ekstrakMacro(src) {
     } else if (jenis === "encstring") {
       if (args.length !== 1 && args.length !== 3) {
         throw new Error(
-          "LS_ENCSTRING arguments must be (string) or " +
+          t.text + " arguments must be (string) or " +
           "(string, key64hex, runtimeKey)"
         );
       }
@@ -4193,9 +4265,9 @@ function ekstrakMacro(src) {
 
         if (!fn || fn.body !== i) {
           throw new Error(
-            "LS_ENCFUNC directive must be the first statement " +
+            t.text + " directive must be the first statement " +
             "inside the function, or use " +
-            "LS_ENCFUNC(function() ... end)"
+            t.text + "(function() ... end)"
           );
         }
 
@@ -4282,7 +4354,7 @@ function ekstrakMacro(src) {
       } else {
         if (args.length !== 1 && args.length !== 3) {
           throw new Error(
-            "LS_ENCFUNC arguments must be (function), " +
+            t.text + " arguments must be (function), " +
             "(function, key64hex, runtimeKey), atau " +
             "a directive at the start of a function"
           );
@@ -4304,6 +4376,71 @@ function ekstrakMacro(src) {
           );
         }
       }
+    } else if (jenis === "crash") {
+      if (args.length !== 0) {
+        throw new Error(
+          "LS_CRASH arguments must be empty, use LS_CRASH()"
+        );
+      }
+    } else if (jenis === "encnum") {
+      if (args.length !== 1) {
+        throw new Error(
+          t.text + " argument must be 1 integer literal"
+        );
+      }
+
+      macro.nilai = parseIntegerMacro(
+        teksArg(src, sig, args[0])
+      );
+
+      if (macro.nilai === null) {
+        throw new Error(
+          t.text + " argument must be an integer literal"
+        );
+      }
+    } else if (jenis === "opaque") {
+      if (
+        args.length !== 1 ||
+        args[0].awal !== args[0].akhir ||
+        !["true", "false"].includes(
+          sig[args[0].awal].text
+        )
+      ) {
+        throw new Error(
+          "LS_OPAQUE argument must be true or false"
+        );
+      }
+
+      macro.boolValue =
+        sig[args[0].awal].text === "true";
+    } else if (jenis === "assume") {
+      if (args.length !== 2) {
+        throw new Error(
+          "LS_ASSUME arguments must be " +
+          "(expression, expectedInteger)"
+        );
+      }
+
+      const expected = parseIntegerMacro(
+        teksArg(src, sig, args[1])
+      );
+
+      if (expected === null) {
+        throw new Error(
+          "LS_ASSUME expected must be an integer literal"
+        );
+      }
+
+      macro.expected = [expected];
+      macro.runtimeArg = args[0];
+    } else if (jenis === "rewrite") {
+      if (args.length !== 1) {
+        throw new Error(
+          "LS_REWRITE argument must be 1 expression"
+        );
+      }
+
+      macro.runtimeArg = args[0];
     }
 
     macros.push(macro);
@@ -5549,6 +5686,89 @@ function bungkusMacro(code, macro, stateDummy) {
       return;
     }
 
+    if (
+      entry.jenis === "crash" ||
+      entry.jenis === "encnum" ||
+      entry.jenis === "opaque" ||
+      entry.jenis === "assume" ||
+      entry.jenis === "rewrite"
+    ) {
+      const vRuntime = namaBaru(namaState);
+      let decoder;
+
+      if (entry.jenis === "crash") {
+        decoder =
+          "function() " + kodeWarn("crash") +
+          ";error(" + luaLong("[LuauShield] LS-710") +
+          ",0) end";
+      } else if (entry.jenis === "encnum") {
+        let sisa = BigInt(entry.nilai);
+        const negatif = sisa < 0n;
+
+        if (negatif) {
+          sisa = -sisa;
+        }
+
+        const potongan = [];
+        let pangkat = 1n;
+
+        while (sisa > 0n || potongan.length === 0) {
+          const chunk = Number(sisa % 65536n);
+          const kunci = acak(0x1111, 0xffff);
+          const enc = (chunk ^ kunci) >>> 0;
+
+          potongan.push(
+            vXor + "(" + hexAngka(enc) + "," +
+            hexAngka(kunci) + ")*" +
+            pangkat.toString()
+          );
+          sisa = sisa / 65536n;
+          pangkat = pangkat * 65536n;
+        }
+
+        decoder =
+          "function() return " +
+          (negatif ? "-" : "") + "(" +
+          potongan.join("+") + ") end";
+      } else if (entry.jenis === "opaque") {
+        const a = acak(111, 9999);
+        const b = acak(111, 9999);
+        const c = acak(111, 99999);
+        const m = acak(997, 99991);
+        const r = (a * b + c) % m;
+        const target = entry.boolValue
+          ? r
+          : (r + 1) % m;
+
+        decoder =
+          "function() return ((" + a + "*" + b +
+          "+" + c + ")%" + m + "==" + target +
+          ") end";
+      } else if (entry.jenis === "assume") {
+        decoder =
+          "function(" + vRuntime + ") " +
+          "if " + vRuntime + "~=" +
+          entry.expected[0] + " then " +
+          kodeWarn("assume") + ";error(" +
+          luaLong("[LuauShield] LS-1104") +
+          ",0) end;return " + vRuntime + " end";
+      } else {
+        const a = acak(1111, 99999);
+
+        decoder =
+          "function(" + vRuntime + ") return (((" +
+          vRuntime + "+" + a + ")*33-" + (a * 33) +
+          ")/33) end";
+      }
+
+      setupBlok.push(
+        vEnv + "." + entry.slot + "=" + decoder +
+        ";" + vReg + "[" + (i + 1) + "]=" +
+        vEnv + "." + entry.slot
+      );
+      return;
+    }
+
     let plainBytes;
 
     if (entry.jenis === "encstring") {
@@ -6611,6 +6831,132 @@ function pilihVersion(item) {
   }
 }
 
+function bukaMenu() {
+  if (drawer) {
+    drawer.classList.add("open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
+
+  if (drawerOverlay) {
+    drawerOverlay.hidden = false;
+  }
+
+  if (menuBtn) {
+    menuBtn.setAttribute("aria-expanded", "true");
+  }
+}
+
+function tutupMenu() {
+  if (drawer) {
+    drawer.classList.remove("open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+
+  if (drawerOverlay) {
+    drawerOverlay.hidden = true;
+  }
+
+  if (menuBtn) {
+    menuBtn.setAttribute("aria-expanded", "false");
+  }
+}
+
+function pilihPage(page) {
+  const pages = {
+    home: pageHome,
+    generate: pageGenerate,
+    macros: pageMacros
+  };
+  const navs = {
+    home: navHome,
+    generate: navGenerate,
+    macros: navMacros
+  };
+
+  Object.keys(pages).forEach(function (key) {
+    if (pages[key]) {
+      pages[key].hidden = key !== page;
+    }
+
+    if (navs[key]) {
+      navs[key].classList.toggle(
+        "active", key === page
+      );
+      navs[key].setAttribute(
+        "aria-current",
+        key === page ? "page" : "false"
+      );
+    }
+  });
+
+  tutupMenu();
+}
+
+function setTheme(theme) {
+  const light = theme === "light";
+
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle("light", light);
+  }
+
+  if (themeDarkBtn) {
+    themeDarkBtn.classList.toggle("active", !light);
+    themeDarkBtn.setAttribute(
+      "aria-pressed", light ? "false" : "true"
+    );
+  }
+
+  if (themeLightBtn) {
+    themeLightBtn.classList.toggle("active", light);
+    themeLightBtn.setAttribute(
+      "aria-pressed", light ? "true" : "false"
+    );
+  }
+
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("ls-theme", theme);
+    }
+  } catch {}
+}
+
+function downloadOutput() {
+  if (!output.value) {
+    logConsole(
+      "download failed, output is empty",
+      "error"
+    );
+    return;
+  }
+
+  const name = "luau-shield-" + version + ".lua";
+  const blob = new Blob(
+    [output.value],
+    { type: "text/plain;charset=utf-8" }
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = name;
+
+  if (document.body && document.body.appendChild) {
+    document.body.appendChild(link);
+  }
+
+  link.click();
+
+  if (link.remove) {
+    link.remove();
+  }
+
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+  }, 1000);
+
+  logConsole("output downloaded: " + name, "success");
+}
+
 buatBtn.addEventListener(
   "click",
   async function () {
@@ -6724,6 +7070,61 @@ buatBtn.addEventListener(
 
 copyBtn.addEventListener("click", copyOutput);
 
+if (downloadBtn) {
+  downloadBtn.addEventListener("click", downloadOutput);
+}
+
+if (menuBtn) {
+  menuBtn.addEventListener("click", bukaMenu);
+}
+
+if (closeDrawerBtn) {
+  closeDrawerBtn.addEventListener("click", tutupMenu);
+}
+
+if (drawerOverlay) {
+  drawerOverlay.addEventListener("click", tutupMenu);
+}
+
+if (navHome) {
+  navHome.addEventListener("click", function () {
+    pilihPage("home");
+  });
+}
+
+if (navGenerate) {
+  navGenerate.addEventListener("click", function () {
+    pilihPage("generate");
+  });
+}
+
+if (navMacros) {
+  navMacros.addEventListener("click", function () {
+    pilihPage("macros");
+  });
+}
+
+if (letsStartBtn) {
+  letsStartBtn.addEventListener("click", function () {
+    pilihPage("generate");
+    logConsole("generate page opened");
+  });
+}
+
+if (themeDarkBtn) {
+  themeDarkBtn.addEventListener("click", function () {
+    setTheme("dark");
+    logConsole("dark theme selected");
+  });
+}
+
+if (themeLightBtn) {
+  themeLightBtn.addEventListener("click", function () {
+    setTheme("light");
+    logConsole("light theme selected");
+  });
+}
+
 document.getElementById("hapus").addEventListener(
   "click",
   function () {
@@ -6789,6 +7190,7 @@ document.addEventListener("click", function (event) {
 document.addEventListener("keydown", function (event) {
   if (event.key === "Escape") {
     tutupVersion();
+    tutupMenu();
   }
 });
 
@@ -6797,4 +7199,15 @@ if (typeof lucide !== "undefined" &&
   lucide.createIcons();
 }
 
+let themeAwal = "dark";
+
+try {
+  if (typeof localStorage !== "undefined") {
+    themeAwal =
+      localStorage.getItem("ls-theme") || "dark";
+  }
+} catch {}
+
+setTheme(themeAwal === "light" ? "light" : "dark");
+pilihPage("home");
 logConsole("console ready, v4 selected");
