@@ -270,6 +270,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     ")] end"
   );
   parts.push(vFn + "=" + vFn + " or load");
+  parts.push("loadstring=loadstring or " + vFn);
   parts.push("if not " + vFn + " then return end");
   parts.push(
     "local " + vRun + "=" + vFn +
