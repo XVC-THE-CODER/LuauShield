@@ -26,27 +26,87 @@ export async function POST(request) {
     );
   }
 
-  const vm = body && body.vm;
+  const parts = body && body.parts;
+  const secretHash = body && body.secretHash;
+  let ttl = body && body.ttl;
 
-  if (typeof vm !== "string" ||
-      vm.length === 0 ||
-      vm.length > 2000000) {
+  if (
+    !Array.isArray(parts) ||
+    parts.length < 2 ||
+    parts.length > 12 ||
+    parts.some(function (part) {
+      return typeof part !== "string" ||
+        part.length === 0;
+    })
+  ) {
     return Response.json(
-      { error: "vm ga valid" },
+      { error: "parts ga valid" },
       { status: 400, headers: cors }
     );
   }
 
+  const total = parts.reduce(function (sum, part) {
+    return sum + part.length;
+  }, 0);
+
+  if (total > 2000000) {
+    return Response.json(
+      { error: "vm kegedean" },
+      { status: 400, headers: cors }
+    );
+  }
+
+  if (
+    !Number.isInteger(secretHash) ||
+    secretHash < 0 ||
+    secretHash > 4294967295
+  ) {
+    return Response.json(
+      { error: "secret ga valid" },
+      { status: 400, headers: cors }
+    );
+  }
+
+  if (!Number.isInteger(ttl)) {
+    ttl = 1800;
+  }
+
+  ttl = Math.max(60, Math.min(3600, ttl));
+
   const id = randomBytes(16).toString("hex");
-  const pathname = "builds/" + id + ".txt";
+  const meta = {
+    parts: parts.length,
+    secretHash: secretHash,
+    expires: Date.now() + ttl * 1000,
+    nextStep: 0,
+    nonce: "",
+    stateHash: "start"
+  };
 
   try {
-    await put(pathname, vm, {
-      access: "private",
-      addRandomSuffix: false,
-      allowOverwrite: false,
-      contentType: "text/plain"
-    });
+    for (let i = 0; i < parts.length; i++) {
+      await put(
+        "builds/" + id + "/part-" + (i + 1) + ".txt",
+        parts[i],
+        {
+          access: "private",
+          addRandomSuffix: false,
+          allowOverwrite: false,
+          contentType: "text/plain"
+        }
+      );
+    }
+
+    await put(
+      "builds/" + id + "/meta.json",
+      JSON.stringify(meta),
+      {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: false,
+        contentType: "application/json"
+      }
+    );
   } catch (e) {
     return Response.json(
       {
@@ -59,7 +119,7 @@ export async function POST(request) {
   }
 
   return Response.json(
-    { id: id },
+    { id: id, parts: parts.length },
     { headers: cors }
   );
 }
