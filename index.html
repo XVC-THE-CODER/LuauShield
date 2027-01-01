@@ -645,6 +645,458 @@
       </section>
     </main>
 
-    <script src="script(1).js"></script>
+    <script>
+      const input           = document.getElementById("input");
+      const output          = document.getElementById("output");
+      const statusEl        = document.getElementById("status");
+      const junk            = document.getElementById("junk");
+      const exe             = document.getElementById("exe");
+      const tabInput        = document.getElementById("tabInput");
+      const tabOutput       = document.getElementById("tabOutput");
+      const panelInput      = document.getElementById("panelInput");
+      const panelOutput     = document.getElementById("panelOutput");
+      const versionDropdown = document.getElementById("versionDropdown");
+      const versionBtn      = document.getElementById("versionBtn");
+      const versionMenu     = document.getElementById("versionMenu");
+      const versionValue    = document.getElementById("versionValue");
+      const versionItems    = document.querySelectorAll("[data-version]");
+
+      let version = "v1";
+
+      const namaTerlarang = new Set([
+        "do", "if", "in", "or",
+        "and", "end", "for", "nil",
+        "not", "then", "else", "true",
+        "false", "local", "while", "break",
+        "return", "repeat", "until", "function",
+        "game", "workspace", "script", "plugin",
+        "shared", "settings", "UserSettings", "Instance",
+        "Enum", "math", "string", "table",
+        "coroutine", "os", "utf8", "bit32",
+        "buffer", "task", "typeof", "print",
+        "pairs", "ipairs", "next", "type",
+        "select", "unpack", "pcall", "xpcall",
+        "error", "assert", "tostring", "tonumber",
+        "require", "getfenv", "setfenv", "loadstring",
+        "load", "getgenv", "gcinfo", "collectgarbage",
+        "newproxy"
+      ]);
+
+      function acak(min, max) {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+      }
+
+      function teksAcak(n) {
+        const a = "abcdefghijklmnopqrstuvwxyz";
+        let s = "";
+
+        for (let i = 0; i < n; i++) {
+          s += a[acak(0, a.length - 1)];
+        }
+
+        return s;
+      }
+
+      function namaDari(i) {
+        const huruf = "abcdefghijklmnopqrstuvwxyz";
+        let panjang = 1;
+        let total = 26;
+
+        while (i >= total) {
+          i -= total;
+          panjang += 1;
+          total *= 26;
+        }
+
+        let nama = "";
+
+        for (let pos = 0; pos < panjang; pos++) {
+          nama = huruf[i % 26] + nama;
+          i = Math.floor(i / 26);
+        }
+
+        return nama;
+      }
+
+      function namaBaru(state) {
+        while (true) {
+          const nama = namaDari(state.n);
+
+          state.n += 1;
+
+          if (namaTerlarang.has(nama)) {
+            continue;
+          }
+
+          if (state.pakai.has(nama)) {
+            continue;
+          }
+
+          state.pakai.add(nama);
+          return nama;
+        }
+      }
+
+      function angka(list) {
+        return list.join(",");
+      }
+
+      function decodeV1(enc, huruf) {
+        const hasil = [];
+
+        for (let i = 0; i < enc.length; i += 2) {
+          const a = huruf.indexOf(enc[i]);
+          const b = huruf.indexOf(enc[i + 1]);
+
+          hasil.push(a * 26 + b);
+        }
+
+        return new TextDecoder().decode(new Uint8Array(hasil));
+      }
+
+      function testObfV1(src, enc, huruf, code) {
+        if (!code) {
+          return false;
+        }
+
+        return decodeV1(enc, huruf) === src;
+      }
+
+      function buatObfV1(src, pakaiJunk, exeOnly) {
+        const bytes = new TextEncoder().encode(src);
+        const namaState = {
+          n: 0,
+          pakai: new Set()
+        };
+        const hurufList =
+          "abcdefghijklmnopqrstuvwxyz".split("");
+
+        for (let i = hurufList.length - 1; i > 0; i--) {
+          const j = acak(0, i);
+          const t = hurufList[i];
+
+          hurufList[i] = hurufList[j];
+          hurufList[j] = t;
+        }
+
+        const huruf = hurufList.join("");
+        let enc = "";
+
+        for (let i = 0; i < bytes.length; i++) {
+          enc += huruf[Math.floor(bytes[i] / 26)];
+          enc += huruf[bytes[i] % 26];
+        }
+
+        const chunks = [];
+
+        for (let i = 0; i < enc.length; i += 96) {
+          chunks.push("\"" + enc.slice(i, i + 96) + "\"");
+        }
+
+        const parts = [];
+
+        if (pakaiJunk) {
+          parts.push("--[[" + teksAcak(180) + "]]");
+        }
+
+        const vData  = namaBaru(namaState);
+        const vHuruf = namaBaru(namaState);
+        const vOut   = namaBaru(namaState);
+
+        parts.push("local " + vData + "=" + chunks.join(".."));
+        parts.push("local " + vHuruf + "=\"" + huruf + "\"");
+        parts.push("local " + vOut + "={}");
+
+        const vJunk = namaBaru(namaState);
+
+        parts.push(
+          "local " + vJunk + "=string.gsub(\"" +
+          teksAcak(48) +
+          "\",\"[aeiou]\",\"\")"
+        );
+
+        if (pakaiJunk) {
+          const v1 = namaBaru(namaState);
+          const v2 = namaBaru(namaState);
+
+          parts.push(
+            "do local " + v1 + "=" + acak(1000, 99999) +
+            ";local " + v2 + "=(" + v1 + "*" +
+            acak(17, 97) + ")%" + acak(997, 9973) +
+            ";if " + v2 + "==" + acak(10000, 99999) +
+            " then " + v2 + "=" + v2 + "+1 end end"
+          );
+
+          const v3 = namaBaru(namaState);
+
+          parts.push(
+            "do local " + v3 + "={" +
+            acak(10, 99) + "," +
+            acak(10, 99) + "," +
+            acak(10, 99) + "};" +
+            v3 + "[1]=" + v3 + "[1]+" + v3 + "[2] end"
+          );
+
+          const v4 = namaBaru(namaState);
+          const v5 = namaBaru(namaState);
+
+          parts.push(
+            "for " + v4 + "=1,0 do local " +
+            v5 + "=" + v4 + "*2 end"
+          );
+        }
+
+        if (exeOnly) {
+          const vGame = namaBaru(namaState);
+          const vSvc  = namaBaru(namaState);
+
+          parts.push("local " + vGame + "=game");
+          parts.push("if not " + vGame + " then return end");
+          parts.push(
+            "local " + vSvc + "=" + vGame +
+            "[string.char(" +
+            angka([71, 101, 116, 83, 101, 114, 118, 105, 99, 101]) +
+            ")]"
+          );
+          parts.push("if not " + vSvc + " then return end");
+          parts.push(
+            vSvc + "(" + vGame + ",string.char(" +
+            angka([80, 108, 97, 121, 101, 114, 115]) +
+            "))"
+          );
+        }
+
+        const vPos = namaBaru(namaState);
+        const vA   = namaBaru(namaState);
+        const vB   = namaBaru(namaState);
+
+        parts.push(
+          "for " + vPos + "=1,#" + vData + ",2 do " +
+          "local " + vA + "=string.find(" +
+          vHuruf + ",string.sub(" +
+          vData + "," + vPos + "," + vPos + "),1,true)-1;" +
+          "local " + vB + "=string.find(" +
+          vHuruf + ",string.sub(" +
+          vData + "," + vPos + "+1," + vPos + "+1),1,true)-1;" +
+          vOut + "[#" + vOut + "+1]=string.char(" +
+          vA + "*26+" + vB + ") end"
+        );
+
+        const vEnv    = namaBaru(namaState);
+        const vFn     = namaBaru(namaState);
+        const vGen    = namaBaru(namaState);
+        const vGenEnv = namaBaru(namaState);
+        const vRun    = namaBaru(namaState);
+
+        parts.push(
+          "local " + vEnv + "=getfenv and getfenv()"
+        );
+        parts.push(
+          "local " + vFn + "=" + vEnv + " and (" +
+          vEnv + "[string.char(" +
+          angka([108, 111, 97, 100, 115, 116, 114, 105, 110, 103]) +
+          ")] or " +
+          vEnv + "[string.char(" +
+          angka([108, 111, 97, 100]) +
+          ")])"
+        );
+        parts.push(
+          "local " + vGen + "=(" + vEnv + " and " +
+          vEnv + "[string.char(" +
+          angka([103, 101, 116, 103, 101, 110, 118]) +
+          ")]) or getgenv"
+        );
+        parts.push(
+          "if " + vGen + " then " +
+          "local " + vGenEnv + "=" + vGen + "();" +
+          vFn + "=" + vFn + " or " +
+          vGenEnv + "[string.char(" +
+          angka([108, 111, 97, 100, 115, 116, 114, 105, 110, 103]) +
+          ")] or " +
+          vGenEnv + "[string.char(" +
+          angka([108, 111, 97, 100]) +
+          ")] end"
+        );
+        parts.push(vFn + "=" + vFn + " or load");
+        parts.push("loadstring=loadstring or " + vFn);
+        parts.push("if not " + vFn + " then return end");
+        parts.push(
+          "local " + vRun + "=" + vFn +
+          "(table.concat(" + vOut + "))"
+        );
+        parts.push(
+          "if " + vRun + " then return " + vRun + "(...) end"
+        );
+
+        const code = parts.join(";") + ";";
+
+        if (!testObfV1(src, enc, huruf, code)) {
+          throw new Error("test obf gagal");
+        }
+
+        return code;
+      }
+
+      function setStatus(t) {
+        statusEl.textContent = t;
+      }
+
+      function pilihTab(nama) {
+        const inputAktif = nama === "input";
+
+        tabInput.classList.toggle("active", inputAktif);
+        tabOutput.classList.toggle("active", !inputAktif);
+        tabInput.setAttribute(
+          "aria-selected",
+          inputAktif ? "true" : "false"
+        );
+        tabOutput.setAttribute(
+          "aria-selected",
+          inputAktif ? "false" : "true"
+        );
+        panelInput.hidden = !inputAktif;
+        panelOutput.hidden = inputAktif;
+      }
+
+      function salinManual() {
+        output.select();
+
+        if (document.execCommand("copy")) {
+          setStatus("udah jadi, test nya lolos, langsung ke copy");
+        } else {
+          setStatus("udah jadi, test nya lolos, copy manual ya");
+        }
+      }
+
+      function copyOutput() {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard
+            .writeText(output.value)
+            .then(function () {
+              setStatus("udah jadi, test nya lolos, langsung ke copy");
+            })
+            .catch(salinManual);
+        } else {
+          salinManual();
+        }
+      }
+
+      function tutupVersion() {
+        versionMenu.hidden = true;
+        versionDropdown.classList.remove("open");
+        versionBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function toggleVersion() {
+        if (versionMenu.hidden) {
+          versionMenu.hidden = false;
+          versionDropdown.classList.add("open");
+          versionBtn.setAttribute("aria-expanded", "true");
+        } else {
+          tutupVersion();
+        }
+      }
+
+      function pilihVersion(item) {
+        version = item.dataset.version;
+        versionValue.textContent = version;
+
+        versionItems.forEach(function (x) {
+          const aktif = x === item;
+
+          x.classList.toggle("selected", aktif);
+          x.setAttribute(
+            "aria-selected",
+            aktif ? "true" : "false"
+          );
+
+          const tick = x.querySelector(".tick");
+
+          if (tick) {
+            tick.textContent = aktif ? "✓" : "";
+          }
+        });
+
+        tutupVersion();
+        setStatus("version nya " + version);
+      }
+
+      document.getElementById("buat").addEventListener(
+        "click",
+        function () {
+          if (!input.value.trim()) {
+            output.value = "";
+            pilihTab("input");
+            setStatus("input nya masih kosong, taro code dulu");
+            return;
+          }
+
+          let code = "";
+
+          try {
+            if (version === "v1") {
+              code = buatObfV1(
+                input.value,
+                junk.checked,
+                exe.checked
+              );
+            }
+          } catch (e) {
+            output.value = "";
+            pilihTab("input");
+            setStatus("test obf nya gagal, output ga di taro");
+            return;
+          }
+
+          if (!code) {
+            setStatus("version nya belum ada");
+            return;
+          }
+
+          output.value = code;
+          pilihTab("output");
+          copyOutput();
+        }
+      );
+
+      document.getElementById("hapus").addEventListener(
+        "click",
+        function () {
+          input.value  = "";
+          output.value = "";
+          pilihTab("input");
+          setStatus("udah di hapus semua");
+          input.focus();
+        }
+      );
+
+      tabInput.addEventListener("click", function () {
+        pilihTab("input");
+      });
+
+      tabOutput.addEventListener("click", function () {
+        pilihTab("output");
+      });
+
+      versionBtn.addEventListener("click", toggleVersion);
+
+      versionItems.forEach(function (item) {
+        item.addEventListener("click", function () {
+          pilihVersion(item);
+        });
+      });
+
+      document.addEventListener("click", function (event) {
+        if (!versionDropdown.contains(event.target)) {
+          tutupVersion();
+        }
+      });
+
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+          tutupVersion();
+        }
+      });
+    </script>
   <script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){if(navigator.userActivation&&navigator.userActivation.isActive)parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script></body>
 </html>
