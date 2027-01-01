@@ -3,6 +3,10 @@ const output          = document.getElementById("output");
 const statusEl        = document.getElementById("status");
 const junk            = document.getElementById("junk");
 const exe             = document.getElementById("exe");
+const tabInput        = document.getElementById("tabInput");
+const tabOutput       = document.getElementById("tabOutput");
+const panelInput      = document.getElementById("panelInput");
+const panelOutput     = document.getElementById("panelOutput");
 const versionDropdown = document.getElementById("versionDropdown");
 const versionBtn      = document.getElementById("versionBtn");
 const versionMenu     = document.getElementById("versionMenu");
@@ -10,6 +14,25 @@ const versionValue    = document.getElementById("versionValue");
 const versionItems    = document.querySelectorAll("[data-version]");
 
 let version = "v1";
+
+const namaTerlarang = new Set([
+  "do", "if", "in", "or",
+  "and", "end", "for", "nil",
+  "not", "then", "else", "true",
+  "false", "local", "while", "break",
+  "return", "repeat", "until", "function",
+  "game", "workspace", "script", "plugin",
+  "shared", "settings", "UserSettings", "Instance",
+  "Enum", "math", "string", "table",
+  "coroutine", "os", "utf8", "bit32",
+  "buffer", "task", "typeof", "print",
+  "pairs", "ipairs", "next", "type",
+  "select", "unpack", "pcall", "xpcall",
+  "error", "assert", "tostring", "tonumber",
+  "require", "getfenv", "setfenv", "loadstring",
+  "load", "getgenv", "gcinfo", "collectgarbage",
+  "newproxy"
+]);
 
 function acak(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -29,23 +52,44 @@ function teksAcak(n) {
   return s;
 }
 
-function namaBaru(pakai) {
-  const kata = [
-    "do", "if", "in", "or",
-    "and", "end", "for", "nil",
-    "not", "then", "else", "true",
-    "false", "local", "while", "break",
-    "return", "repeat", "until", "function"
-  ];
+function namaDari(i) {
   const huruf = "abcdefghijklmnopqrstuvwxyz";
-  let n = "";
+  let panjang = 1;
+  let total = 26;
 
-  do {
-    n = huruf[acak(0, 25)] + acak(0, 99);
-  } while (pakai.has(n) || kata.includes(n));
+  while (i >= total) {
+    i -= total;
+    panjang += 1;
+    total *= 26;
+  }
 
-  pakai.add(n);
-  return n;
+  let nama = "";
+
+  for (let pos = 0; pos < panjang; pos++) {
+    nama = huruf[i % 26] + nama;
+    i = Math.floor(i / 26);
+  }
+
+  return nama;
+}
+
+function namaBaru(state) {
+  while (true) {
+    const nama = namaDari(state.n);
+
+    state.n += 1;
+
+    if (namaTerlarang.has(nama)) {
+      continue;
+    }
+
+    if (state.pakai.has(nama)) {
+      continue;
+    }
+
+    state.pakai.add(nama);
+    return nama;
+  }
 }
 
 function angka(list) {
@@ -56,7 +100,7 @@ function decodeV1(enc, key, a, b) {
   const hasil = [];
 
   for (let i = 0; i < enc.length; i++) {
-    const pos = i + 1;
+    const pos = (i % 16) + 1;
     let byte = (enc[i] - key - pos * a) % 256;
 
     byte = (byte + 256) % 256;
@@ -77,30 +121,45 @@ function testObfV1(src, enc, key, a, b, code) {
 
 function buatObfV1(src, pakaiJunk, exeOnly) {
   const bytes = new TextEncoder().encode(src);
-  const pakai = new Set();
-  const key   = acak(17, 239);
-  const a     = acak(3, 29);
-  const b     = acak(7, 41);
-  const enc   = [];
+  const namaState = {
+    n: 0,
+    pakai: new Set()
+  };
+  const key = acak(17, 239);
+  const a   = acak(3, 29);
+  const b   = acak(7, 41);
+  const enc = [];
 
   for (let i = 0; i < bytes.length; i++) {
-    const pos = i + 1;
+    const pos = (i % 16) + 1;
     const t   = bytes[i] ^ ((key + pos * b) % 256);
 
     enc.push((t + key + pos * a) % 256);
   }
 
-  const chunks = [];
+  const potongan = [];
+  const urutan = [];
+  const pakaiPotongan = new Map();
 
-  for (let i = 0; i < enc.length; i += 48) {
-    const part = enc
-      .slice(i, i + 48)
+  for (let i = 0; i < enc.length; i += 16) {
+    const isi = enc
+      .slice(i, i + 16)
       .map(function (x) {
         return "\\" + String(x).padStart(3, "0");
       })
       .join("");
+    let nama = pakaiPotongan.get(isi);
 
-    chunks.push('"' + part + '"');
+    if (!nama) {
+      nama = namaBaru(namaState);
+      pakaiPotongan.set(isi, nama);
+      potongan.push({
+        nama: nama,
+        isi: isi
+      });
+    }
+
+    urutan.push(nama);
   }
 
   const parts = [];
@@ -109,7 +168,11 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     parts.push("--[[" + teksAcak(180) + "]]");
   }
 
-  const vJunk = namaBaru(pakai);
+  for (const p of potongan) {
+    parts.push("local " + p.nama + "=\"" + p.isi + "\"");
+  }
+
+  const vJunk = namaBaru(namaState);
 
   parts.push(
     "local " + vJunk + "=string.gsub(\"" +
@@ -118,8 +181,8 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   );
 
   if (pakaiJunk) {
-    const v1 = namaBaru(pakai);
-    const v2 = namaBaru(pakai);
+    const v1 = namaBaru(namaState);
+    const v2 = namaBaru(namaState);
 
     parts.push(
       "do local " + v1 + "=" + acak(1000, 99999) +
@@ -129,7 +192,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
       " then " + v2 + "=" + v2 + "+1 end end"
     );
 
-    const v3 = namaBaru(pakai);
+    const v3 = namaBaru(namaState);
 
     parts.push(
       "do local " + v3 + "={" +
@@ -139,8 +202,8 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
       v3 + "[1]=" + v3 + "[1]+" + v3 + "[2] end"
     );
 
-    const v4 = namaBaru(pakai);
-    const v5 = namaBaru(pakai);
+    const v4 = namaBaru(namaState);
+    const v5 = namaBaru(namaState);
 
     parts.push(
       "for " + v4 + "=1,0 do local " +
@@ -149,8 +212,8 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   }
 
   if (exeOnly) {
-    const vGame = namaBaru(pakai);
-    const vSvc  = namaBaru(pakai);
+    const vGame = namaBaru(namaState);
+    const vSvc  = namaBaru(namaState);
 
     parts.push("local " + vGame + "=game");
     parts.push("if not " + vGame + " then return end");
@@ -168,26 +231,27 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     );
   }
 
-  const vData   = namaBaru(pakai);
-  const vKey    = namaBaru(pakai);
-  const vOut    = namaBaru(pakai);
-  const vXor    = namaBaru(pakai);
-  const vA      = namaBaru(pakai);
-  const vB      = namaBaru(pakai);
-  const vR      = namaBaru(pakai);
-  const vP      = namaBaru(pakai);
-  const vI      = namaBaru(pakai);
-  const vAA     = namaBaru(pakai);
-  const vBB     = namaBaru(pakai);
-  const vPos    = namaBaru(pakai);
-  const vByte   = namaBaru(pakai);
-  const vEnv    = namaBaru(pakai);
-  const vFn     = namaBaru(pakai);
-  const vGen    = namaBaru(pakai);
-  const vGenEnv = namaBaru(pakai);
-  const vRun    = namaBaru(pakai);
+  const vData     = namaBaru(namaState);
+  const vKey      = namaBaru(namaState);
+  const vOut      = namaBaru(namaState);
+  const vXor      = namaBaru(namaState);
+  const vA        = namaBaru(namaState);
+  const vB        = namaBaru(namaState);
+  const vR        = namaBaru(namaState);
+  const vP        = namaBaru(namaState);
+  const vI        = namaBaru(namaState);
+  const vAA       = namaBaru(namaState);
+  const vBB       = namaBaru(namaState);
+  const vPos      = namaBaru(namaState);
+  const vByte     = namaBaru(namaState);
+  const vPiecePos = namaBaru(namaState);
+  const vEnv      = namaBaru(namaState);
+  const vFn       = namaBaru(namaState);
+  const vGen      = namaBaru(namaState);
+  const vGenEnv   = namaBaru(namaState);
+  const vRun      = namaBaru(namaState);
 
-  parts.push("local " + vData + "=" + chunks.join(".."));
+  parts.push("local " + vData + "=" + urutan.join(".."));
   parts.push("local " + vKey + "=" + key);
   parts.push("local " + vOut + "={}");
   parts.push(
@@ -209,11 +273,12 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     "for " + vPos + "=1,#" + vData + " do " +
     "local " + vByte + "=string.byte(" +
     vData + "," + vPos + ");" +
+    "local " + vPiecePos + "=((" + vPos + "-1)%16)+1;" +
     vByte + "=(" + vByte + "-" + vKey +
-    "-" + vPos + "*" + a + ")%256;" +
+    "-" + vPiecePos + "*" + a + ")%256;" +
     vOut + "[" + vPos + "]=string.char(" +
     vXor + "(" + vByte + ",(" + vKey +
-    "+" + vPos + "*" + b + ")%256)) end"
+    "+" + vPiecePos + "*" + b + ")%256)) end"
   );
   parts.push(
     "local " + vEnv + "=(getfenv and getfenv()) or _G"
@@ -269,10 +334,44 @@ function setStatus(t) {
   statusEl.textContent = t;
 }
 
+function pilihTab(nama) {
+  const inputAktif = nama === "input";
+
+  tabInput.classList.toggle("active", inputAktif);
+  tabOutput.classList.toggle("active", !inputAktif);
+  tabInput.setAttribute(
+    "aria-selected",
+    inputAktif ? "true" : "false"
+  );
+  tabOutput.setAttribute(
+    "aria-selected",
+    inputAktif ? "false" : "true"
+  );
+  panelInput.hidden = !inputAktif;
+  panelOutput.hidden = inputAktif;
+}
+
 function salinManual() {
   output.select();
-  document.execCommand("copy");
-  setStatus("udah ke copy");
+
+  if (document.execCommand("copy")) {
+    setStatus("udah jadi, test nya lolos, langsung ke copy");
+  } else {
+    setStatus("udah jadi, test nya lolos, copy manual ya");
+  }
+}
+
+function copyOutput() {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(output.value)
+      .then(function () {
+        setStatus("udah jadi, test nya lolos, langsung ke copy");
+      })
+      .catch(salinManual);
+  } else {
+    salinManual();
+  }
 }
 
 function tutupVersion() {
@@ -320,6 +419,7 @@ document.getElementById("buat").addEventListener(
   function () {
     if (!input.value.trim()) {
       output.value = "";
+      pilihTab("input");
       setStatus("input nya masih kosong, taro code dulu");
       return;
     }
@@ -336,6 +436,7 @@ document.getElementById("buat").addEventListener(
       }
     } catch (e) {
       output.value = "";
+      pilihTab("input");
       setStatus("test obf nya gagal, output ga di taro");
       return;
     }
@@ -346,28 +447,8 @@ document.getElementById("buat").addEventListener(
     }
 
     output.value = code;
-    setStatus("udah jadi, test nya lolos, tinggal copy");
-  }
-);
-
-document.getElementById("copy").addEventListener(
-  "click",
-  function () {
-    if (!output.value) {
-      setStatus("output nya masih kosong");
-      return;
-    }
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(output.value)
-        .then(function () {
-          setStatus("udah ke copy");
-        })
-        .catch(salinManual);
-    } else {
-      salinManual();
-    }
+    pilihTab("output");
+    copyOutput();
   }
 );
 
@@ -376,10 +457,19 @@ document.getElementById("hapus").addEventListener(
   function () {
     input.value  = "";
     output.value = "";
+    pilihTab("input");
     setStatus("udah di hapus semua");
     input.focus();
   }
 );
+
+tabInput.addEventListener("click", function () {
+  pilihTab("input");
+});
+
+tabOutput.addEventListener("click", function () {
+  pilihTab("output");
+});
 
 versionBtn.addEventListener("click", toggleVersion);
 
