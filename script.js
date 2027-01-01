@@ -1,6 +1,9 @@
 const input           = document.getElementById("input");
 const output          = document.getElementById("output");
-const statusEl        = document.getElementById("status");
+const consoleEl       = document.getElementById("consoleLog");
+const buatBtn         = document.getElementById("buat");
+const buatLabel       = document.getElementById("buatLabel");
+const buatSpinner     = document.getElementById("buatSpinner");
 const junk            = document.getElementById("junk");
 const exe             = document.getElementById("exe");
 const exeRow          = document.getElementById("exeRow");
@@ -149,6 +152,7 @@ const warnCode = {
   "vm register rusak": 713,
   "vm error": 714,
   "vm kesehatan": 715,
+  "anti tamper": 716,
   "anti hook": 801,
   "guardian tolak": 901,
   "vkey ga ada": 902,
@@ -217,6 +221,9 @@ function buatCFF(namaState, vXor, blokList, skala) {
   const vHandler = namaBaru(namaState);
   const vFn      = namaBaru(namaState);
   const vJunk    = namaBaru(namaState);
+  const vPrev    = namaBaru(namaState);
+  const vCent    = namaBaru(namaState);
+  const vNext    = namaBaru(namaState);
   const pakaiId  = new Set();
 
   function idBaru() {
@@ -319,16 +326,27 @@ function buatCFF(namaState, vXor, blokList, skala) {
     "local " + vHandler + "={" + handler + "};" +
     "local " + vState + "=" +
     xorAngka(vXor, ids[0]) + ";" +
+    "local " + vPrev + "=0;" +
+    "local " + vCent + "=(" + vPrev + "*33+" +
+    vState + ")%1000003;" +
     "while " + vState + "~=0 do " +
+    "if " + vCent + "~=(" + vPrev + "*33+" +
+    vState + ")%1000003 then " +
+    kodeWarn("cff handler") + ";break end;" +
     "local " + vFn + "=" + vHandler +
     "[" + vState + "];" +
     "if not " + vFn + " then " +
     kodeWarn("cff handler") + ";break end;" +
-    vState + "=" + vFn + "() or 0 end";
+    "local " + vNext + "=" + vFn + "() or 0;" +
+    vCent + "=(" + vState + "*33+" + vNext +
+    ")%1000003;" +
+    vPrev + "=" + vState + ";" +
+    vState + "=" + vNext + " end";
 }
 
 function buatCFFOri(namaState, vXor, blokList, skala) {
   const vState  = namaBaru(namaState);
+  const vStateB = namaBaru(namaState);
   const vJunk   = namaBaru(namaState);
   const pakaiId = new Set();
 
@@ -411,41 +429,57 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
   const ids = sequence.map(function () {
     return idBaru();
   });
+  const idsB = sequence.map(function () {
+    return idBaru();
+  });
   const fakeCount = 4 + Math.min(
     25,
     blokList.length + Math.floor((skala || 0) / 4096)
   );
   const idFake = [];
+  const idFakeB = [];
 
   for (let i = 0; i < fakeCount; i++) {
     idFake.push(idBaru());
+    idFakeB.push(idBaru());
   }
 
   const entries = [];
 
   sequence.forEach(function (item, i) {
     const nextId = i + 1 < ids.length ? ids[i + 1] : 0;
+    const nextIdB = i + 1 < idsB.length ? idsB[i + 1] : 0;
     let next = transisi(nextId);
+    let nextB = transisi(nextIdB);
 
     if (item.ulang) {
       next = "(" + item.ulang.kondisi + " and " +
         transisi(ids[peta[item.ulang.ke]]) +
         " or " + next + ")";
+      nextB = "(" + item.ulang.kondisi + " and " +
+        transisi(idsB[peta[item.ulang.ke]]) +
+        " or " + nextB + ")";
     }
 
     entries.push({
       id: ids[i],
+      idB: idsB[i],
       code: item.code,
-      next: next
+      next: next,
+      nextB: nextB
     });
   });
 
   idFake.forEach(function (id, i) {
     entries.push({
       id: id,
+      idB: idFakeB[i],
       code: kodeJunkOri(),
       next: transisi(
         idFake[(i + 1) % idFake.length]
+      ),
+      nextB: transisi(
+        idFakeB[(i + 1) % idFakeB.length]
       )
     });
   });
@@ -462,21 +496,28 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
     const awal = i === 0 ? "if " : "elseif ";
 
     return awal + vState + "==" + entry.id +
+      " and " + vStateB + "==" + entry.idB +
       " then " +
       "if (" + vJunk + "*" + vJunk + "+" +
       vJunk + ")%2==1 then " +
       vJunk + "=" + vJunk + "+1 end;" +
       entry.code + ";" +
-      vState + "=" + entry.next + " ";
+      vJunk + "=(" + vJunk + "*33+" + entry.id +
+      ")%997;" +
+      vState + "=" + entry.next + ";" +
+      vStateB + "=" + entry.nextB + " ";
   }).join("");
 
   return "local " + vJunk + "=" +
     xorAngka(vXor, acak(10, 999)) + ";" +
     "local " + vState + "=" + transisi(ids[0]) +
     ";" +
-    "while " + vState + "~=0 do " + cabang +
+    "local " + vStateB + "=" + transisi(idsB[0]) +
+    ";" +
+    "while " + vState + "~=0 and " +
+    vStateB + "~=0 do " + cabang +
     "else " + kodeWarn("cff ori state") + ";" +
-    vState + "=0 end end";
+    vState + "=0;" + vStateB + "=0 end end";
 }
 
 function ubahNumberHex(code) {
@@ -1425,7 +1466,7 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
   const code = ubahNumberHex(parts.join(";") + ";");
 
   if (!testObfV1(src, enc, code)) {
-    throw new Error("test obf gagal");
+    throw new Error("obfuscation test failed");
   }
 
   return code;
@@ -1498,8 +1539,10 @@ function decryptVM(enc, key) {
   return hasil;
 }
 
-function buatVM(src, stateArg, freezeKey, guardian) {
+function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   freezeKey = freezeKey || teksAcak(18);
+  const antiTamper = !!(opsi && opsi.antiTamper);
+  const junkBoost = (opsi && opsi.junkBoost) || 0;
   const bytes = Array.from(new TextEncoder().encode(src));
   const seed = randomSeed();
   const key = keyDariSeed(seed);
@@ -1507,7 +1550,7 @@ function buatVM(src, stateArg, freezeKey, guardian) {
   const testBytes = decryptVM(enc, key);
 
   if (testBytes.join(",") !== bytes.join(",")) {
-    throw new Error("test vm gagal");
+    throw new Error("VM test failed");
   }
 
   let checksum = 5381;
@@ -1695,6 +1738,9 @@ function buatVM(src, stateArg, freezeKey, guardian) {
   const vFreezeTbl = namaBaru(namaState);
   const vGenAccess = namaBaru(namaState);
   const vAccess = namaBaru(namaState);
+  const vTamper = namaBaru(namaState);
+  const vTamperFn = namaBaru(namaState);
+  const vTamperInfo = namaBaru(namaState);
 
   const chunkText = chunkEnc.map(function (chunk) {
     return "{" + chunk.join(",") + "}";
@@ -1802,6 +1848,91 @@ function buatVM(src, stateArg, freezeKey, guardian) {
     vTabelCharVM + "[" + vI + "]=string.char(" +
     vI + ") end;" +
     vPc + "=" + posOf[0];
+
+  let arrayHash = 5381;
+
+  [opEnc, aEnc, bEnc, nEnc].forEach(function (list) {
+    list.forEach(function (n) {
+      arrayHash = (arrayHash * 33 + (n % 1000003)) %
+        4294967296;
+    });
+  });
+  chunkEnc.forEach(function (chunk) {
+    arrayHash = (arrayHash * 33 + chunk.length) %
+      4294967296;
+  });
+
+  let keyHash = 5381;
+
+  key.forEach(function (byte) {
+    keyHash = (keyHash * 33 + byte) % 4294967296;
+  });
+
+  const tamperShareA = randomSeed();
+  const tamperShareB = randomSeed();
+  const streamExpected = (key[0] * 37 + key[1]) % 256;
+
+  const blokAntiTamperAwal = antiTamper ?
+    vTamper + "=5381;" +
+    "for " + vI + "=1,#" + vOp + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vOp +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vA + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vA +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vB + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vB +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vN + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vN +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vChunk + " do " +
+    vTamper + "=(" + vTamper + "*33+#" + vChunk +
+    "[" + vI + "])%4294967296 end;" +
+    "if " + vTamper + "~=" + vXor + "(" +
+    ((arrayHash ^ tamperShareA) >>> 0) + "," +
+    tamperShareA + ") then return " + vRem +
+    "(716) end;" +
+    "if type(loadstring or load)~=[[function]] " +
+    "or type(string.char)~=[[function]] " +
+    "or type(table.concat)~=[[function]] " +
+    "or type(string.byte)~=[[function]] " +
+    "or type(table.pack)~=[[function]] then " +
+    "return " + vRem + "(716) end" : "";
+
+  const blokAntiTamperAkhir = antiTamper ?
+    "if (loadstring or load)~=" + vLs0 +
+    " or string.char~=" + vSc0 +
+    " or table.concat~=" + vTc0 +
+    " then return " + vRem + "(716) end;" +
+    "if islclosure and (islclosure(" + vLs0 +
+    ") or islclosure(" + vSc0 +
+    ") or islclosure(" + vTc0 +
+    ")) then return " + vRem + "(716) end;" +
+    vTamper + "=5381;" +
+    "for " + vI + "=1,#" + vKey + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vKey +
+    "[" + vI + "])%4294967296 end;" +
+    "if " + vTamper + "~=" + vXor + "(" +
+    ((keyHash ^ tamperShareB) >>> 0) + "," +
+    tamperShareB + ") or " + vStream + "~=" +
+    streamExpected + " then return " + vRem +
+    "(716) end;" +
+    "local " + vTamperFn +
+    "=debug and debug.getinfo;" +
+    "if type(" + vTamperFn + ")==[[function]] then " +
+    "local " + vTamperInfo + "=" + vTamperFn +
+    "(" + vLs0 + ",[[S]]);" +
+    "if " + vTamperInfo + " and " + vTamperInfo +
+    ".what and " + vTamperInfo +
+    ".what~=[[C]] then return " + vRem +
+    "(716) end;" +
+    vTamperInfo + "=" + vTamperFn + "(" + vSc0 +
+    ",[[S]]);" +
+    "if " + vTamperInfo + " and " + vTamperInfo +
+    ".what and " + vTamperInfo +
+    ".what~=[[C]] then return " + vRem +
+    "(716) end end" : "";
 
   const vKode = namaBaru(namaState);
   const vIsi  = namaBaru(namaState);
@@ -1985,12 +2116,12 @@ function buatVM(src, stateArg, freezeKey, guardian) {
       vHash, vSeed, vState, vStream,
       vPc, vI, vJ, vRet, vLs0, vSc0, vTc0,
       vRem, vSehat, vLangkah, vBatas,
-      vCalling, vTabelCharVM
+      vCalling, vTabelCharVM, vTamper
     ].join(",")
   );
   const jumlahJunkVM = jumlahJunkSkala(
     bytes.length, 8, 2048, 48
-  );
+  ) + junkBoost;
   const junkListVM = buatJunkFuse(
     namaState, vXor, jumlahJunkVM, bytes.length
   );
@@ -2013,10 +2144,20 @@ function buatVM(src, stateArg, freezeKey, guardian) {
     }
   );
   blokListVM.push(blokArray);
+
+  if (antiTamper) {
+    blokListVM.push(blokAntiTamperAwal);
+  }
+
   blokListVM.push(blokHealthAwal);
   blokListVM.push(blokDecodeArray);
   blokListVM.push(blokSeed);
   blokListVM.push(blokCheck);
+
+  if (antiTamper) {
+    blokListVM.push(blokAntiTamperAkhir);
+  }
+
   blokListVM.push(blokTranslateVM);
 
   grupJunkVM.slice(tengahJunkVM).forEach(
@@ -2497,7 +2638,9 @@ function buatLoaderVM(
   const junkListLoader = buatJunkFuse(
     namaState,
     vXor,
-    jumlahJunkSkala(skalaVM || 512, 8, 4096, 36),
+    jumlahJunkSkala(
+      skalaVM || 512, 8, 4096, guardian ? 56 : 36
+    ),
     Math.min(skalaVM || 512, 8192)
   );
   const grupJunkLoader = [];
@@ -2559,14 +2702,18 @@ async function buatObfV2(
   let vmCode = null;
 
   if (opsi && opsi.doubleVM) {
-    const vm1Code = buatVM(srcVM, pakaiState, freezeKey);
+    const vm1Code = buatVM(
+      srcVM, pakaiState, freezeKey, null,
+      { antiTamper: true, junkBoost: 24 }
+    );
 
     guardian = {
       keyName: teksAcak(18),
       share: randomSeed()
     };
     vmCode = buatVM(
-      vm1Code, pakaiState, teksAcak(18), guardian
+      vm1Code, pakaiState, teksAcak(18), guardian,
+      { antiTamper: true, junkBoost: 32 }
     );
   } else {
     vmCode = buatVM(srcVM, pakaiState, freezeKey);
@@ -2612,7 +2759,7 @@ async function buatObfV2(
     }
 
     throw new Error(
-      "server balas " + res.status +
+      "server responded " + res.status +
       (detail ? ", " + detail.slice(0, 80) : "")
     );
   }
@@ -2620,7 +2767,7 @@ async function buatObfV2(
   const data = await res.json();
 
   if (!data.id) {
-    throw new Error("build id ga ada");
+    throw new Error("build id is missing");
   }
 
   const loader = buatLoaderVM(
@@ -2640,6 +2787,7 @@ async function buatObfV2(
 function buatCFFStrong(namaState, blokList, skala) {
   const vStateA = namaBaru(namaState);
   const vStateB = namaBaru(namaState);
+  const vStateC = namaBaru(namaState);
   const vJunk   = namaBaru(namaState);
   const pakaiId = new Set();
 
@@ -2707,16 +2855,21 @@ function buatCFFStrong(namaState, blokList, skala) {
   const idsB = sequence.map(function () {
     return idBaru();
   });
+  const idsC = sequence.map(function () {
+    return idBaru();
+  });
   const fakeCount = 6 + Math.min(
     28,
     blokList.length + Math.floor((skala || 0) / 4096)
   );
   const fakeA = [];
   const fakeB = [];
+  const fakeC = [];
 
   for (let i = 0; i < fakeCount; i++) {
     fakeA.push(idBaru());
     fakeB.push(idBaru());
+    fakeC.push(idBaru());
   }
 
   const entries = [];
@@ -2725,9 +2878,11 @@ function buatCFFStrong(namaState, blokList, skala) {
     entries.push({
       idA: idsA[i],
       idB: idsB[i],
+      idC: idsC[i],
       code: blok,
       nextA: i + 1 < idsA.length ? idsA[i + 1] : 0,
-      nextB: i + 1 < idsB.length ? idsB[i + 1] : 0
+      nextB: i + 1 < idsB.length ? idsB[i + 1] : 0,
+      nextC: i + 1 < idsC.length ? idsC[i + 1] : 0
     });
   });
 
@@ -2735,9 +2890,11 @@ function buatCFFStrong(namaState, blokList, skala) {
     entries.push({
       idA: idA,
       idB: fakeB[i],
+      idC: fakeC[i],
       code: kodeJunkStrong(),
       nextA: fakeA[(i + 1) % fakeA.length],
-      nextB: fakeB[(i + 1) % fakeB.length]
+      nextB: fakeB[(i + 1) % fakeB.length],
+      nextC: fakeC[(i + 1) % fakeC.length]
     });
   });
 
@@ -2754,6 +2911,7 @@ function buatCFFStrong(namaState, blokList, skala) {
 
     return awal + vStateA + "==" + entry.idA +
       " and " + vStateB + "==" + entry.idB +
+      " and " + vStateC + "==" + entry.idC +
       " then " +
       "if (" + vJunk + "*" + vJunk + "+" +
       vJunk + ")%2==1 then " +
@@ -2762,7 +2920,8 @@ function buatCFFStrong(namaState, blokList, skala) {
       vJunk + "=(" + vJunk + "*33+" +
       entry.idA + ")%997;" +
       vStateA + "=" + transisi(entry.nextA) + ";" +
-      vStateB + "=" + transisi(entry.nextB) + " ";
+      vStateB + "=" + transisi(entry.nextB) + ";" +
+      vStateC + "=" + transisi(entry.nextC) + " ";
   }).join("");
 
   return "local " + vJunk + "=" + acak(10, 999) +
@@ -2771,10 +2930,14 @@ function buatCFFStrong(namaState, blokList, skala) {
     ";" +
     "local " + vStateB + "=" + transisi(idsB[0]) +
     ";" +
+    "local " + vStateC + "=" + transisi(idsC[0]) +
+    ";" +
     "while " + vStateA + "~=0 and " +
-    vStateB + "~=0 do " + cabang +
+    vStateB + "~=0 and " + vStateC +
+    "~=0 do " + cabang +
     "else " + kodeWarn("cffstrong state") + ";" +
-    vStateA + "=0;" + vStateB + "=0 end end";
+    vStateA + "=0;" + vStateB + "=0;" +
+    vStateC + "=0 end end";
 }
 
 function levelLongBracket(src, i) {
@@ -3320,7 +3483,7 @@ function parseStringBytes(teks, namaMacro) {
     sig[0].end !== teks.length
   ) {
     throw new Error(
-      namaMacro + " argumen string nya harus " +
+      namaMacro + " string argument must be a " +
       "string literal"
     );
   }
@@ -3405,7 +3568,7 @@ function parseStringBytes(teks, namaMacro) {
 
       if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
         throw new Error(
-          namaMacro + " escape \\x nya harus 2 hex"
+          namaMacro + " \\x escape must have 2 hex digits"
         );
       }
 
@@ -3424,7 +3587,7 @@ function parseStringBytes(teks, namaMacro) {
 
       if (!cocok) {
         throw new Error(
-          namaMacro + " escape \\u nya salah"
+          namaMacro + " \\u escape is invalid"
         );
       }
 
@@ -3432,7 +3595,7 @@ function parseStringBytes(teks, namaMacro) {
 
       if (cp > 0x10ffff) {
         throw new Error(
-          namaMacro + " escape \\u nya kegedean"
+          namaMacro + " \\u escape is too large"
         );
       }
 
@@ -3453,14 +3616,14 @@ function parseStringBytes(teks, namaMacro) {
 
       if (n > 255) {
         throw new Error(
-          namaMacro + " escape decimal nya kegedean"
+          namaMacro + " decimal escape is too large"
         );
       }
 
       bytes.push(n);
     } else {
       throw new Error(
-        namaMacro + " escape string nya ga dikenal: \\" +
+        namaMacro + " unknown string escape: \\" +
         esc
       );
     }
@@ -3468,7 +3631,7 @@ function parseStringBytes(teks, namaMacro) {
 
   if (teks[teks.length - 1] !== quote) {
     throw new Error(
-      namaMacro + " string literal nya ga ketutup"
+      namaMacro + " string literal is not closed"
     );
   }
 
@@ -3520,8 +3683,8 @@ function parseExpectedMacro(src, sig, arg) {
     const values = isi.map(function (item) {
       if (item.awal > item.akhir) {
         throw new Error(
-          "LS_PRECHECK expected array nya ada " +
-          "yang kosong"
+          "LS_PRECHECK expected array has an " +
+          "empty item"
         );
       }
 
@@ -3531,8 +3694,8 @@ function parseExpectedMacro(src, sig, arg) {
 
       if (nilai === null) {
         throw new Error(
-          "LS_PRECHECK expected array isi nya harus " +
-          "integer literal"
+          "LS_PRECHECK expected array items must be " +
+          "integer literals"
         );
       }
 
@@ -3548,8 +3711,8 @@ function parseExpectedMacro(src, sig, arg) {
 
   if (nilai === null) {
     throw new Error(
-      "LS_PRECHECK expected nya harus integer literal " +
-      "atau {integer, ...}"
+      "LS_PRECHECK expected must be an integer literal " +
+      "or {integer, ...}"
     );
   }
 
@@ -3650,8 +3813,8 @@ function parseKeyMacro(src, sig, arg, namaMacro) {
 
   if (!/^[0-9a-f]{64}$/.test(teks)) {
     throw new Error(
-      namaMacro + " key nya harus string literal " +
-      "64 hex"
+      namaMacro + " key must be a 64 hex " +
+      "string literal"
     );
   }
 
@@ -3661,14 +3824,14 @@ function parseKeyMacro(src, sig, arg, namaMacro) {
 function parseRuntimeMacro(sig, arg, namaMacro) {
   if (arg.awal > arg.akhir) {
     throw new Error(
-      namaMacro + " runtime key nya kosong"
+      namaMacro + " runtime key is empty"
     );
   }
 
   if (argLiteral("", sig, arg)) {
     throw new Error(
-      namaMacro + " runtime key nya ga boleh literal, " +
-      "taro dari variable atau function call"
+      namaMacro + " runtime key must not be a literal, " +
+      "pass it from a variable or function call"
     );
   }
 
@@ -3681,7 +3844,7 @@ function parseFunctionArg(sig, arg, namaMacro) {
     sig[arg.awal].text !== "function"
   ) {
     throw new Error(
-      namaMacro + " isi nya harus function literal"
+      namaMacro + " body must be a function literal"
     );
   }
 
@@ -3689,7 +3852,7 @@ function parseFunctionArg(sig, arg, namaMacro) {
 
   if (akhirFn !== arg.akhir) {
     throw new Error(
-      namaMacro + " isi nya harus satu function literal"
+      namaMacro + " body must be one function literal"
     );
   }
 
@@ -3871,8 +4034,8 @@ function ekstrakMacro(src) {
         (prev && prev.text === "local")
       ) {
         throw new Error(
-          "LS_OBFUSCATED reserved, jangan di assign " +
-          "di luar shim if not LS_OBFUSCATED"
+          "LS_OBFUSCATED is reserved, do not assign it " +
+          "outside the if not LS_OBFUSCATED shim"
         );
       }
 
@@ -3896,14 +4059,14 @@ function ekstrakMacro(src) {
         prev.text === "function"))
     ) {
       throw new Error(
-        t.text + " reserved, jangan di assign di luar " +
-        "shim if not LS_OBFUSCATED"
+        t.text + " is reserved, do not assign it outside the " +
+        "if not LS_OBFUSCATED shim"
       );
     }
 
     if (!next || next.text !== "(") {
       throw new Error(
-        t.text + " harus dipanggil, contoh " +
+        t.text + " must be called, for example " +
         t.text + "(...)"
       );
     }
@@ -3911,14 +4074,14 @@ function ekstrakMacro(src) {
     const tutup = akhirKurung(sig, i + 1);
 
     if (tutup < 0) {
-      throw new Error(t.text + " kurung nya ga ketutup");
+      throw new Error(t.text + " parentheses are not closed");
     }
 
     const args = pisahArgumen(sig, i + 1, tutup);
 
     args.forEach(function (arg) {
       if (arg.awal > arg.akhir) {
-        throw new Error(t.text + " argumen nya ada yang kosong");
+        throw new Error(t.text + " has an empty argument");
       }
     });
 
@@ -3944,7 +4107,7 @@ function ekstrakMacro(src) {
     if (jenis === "native") {
       if (args.length !== 1) {
         throw new Error(
-          "LS_NO_VIRTUALIZE argumen nya harus 1 function"
+          "LS_NO_VIRTUALIZE argument must be 1 function"
         );
       }
 
@@ -3976,14 +4139,14 @@ function ekstrakMacro(src) {
           !["true", "false", "nil"].includes(prevTeks))
       ) {
         throw new Error(
-          "LS_PRECHECK harus statement sendiri, " +
-          "ga bisa di dalam expression"
+          "LS_PRECHECK must be its own statement, " +
+          "it cannot be inside an expression"
         );
       }
 
       if (args.length !== 2) {
         throw new Error(
-          "LS_PRECHECK argumen nya harus function, expected"
+          "LS_PRECHECK arguments must be function, expected"
         );
       }
 
@@ -4001,7 +4164,7 @@ function ekstrakMacro(src) {
     } else if (jenis === "encstring") {
       if (args.length !== 1 && args.length !== 3) {
         throw new Error(
-          "LS_ENCSTRING argumen nya harus (string) atau " +
+          "LS_ENCSTRING arguments must be (string) or " +
           "(string, key64hex, runtimeKey)"
         );
       }
@@ -4030,8 +4193,8 @@ function ekstrakMacro(src) {
 
         if (!fn || fn.body !== i) {
           throw new Error(
-            "LS_ENCFUNC directive harus statement pertama " +
-            "di dalam function, atau pakai " +
+            "LS_ENCFUNC directive must be the first statement " +
+            "inside the function, or use " +
             "LS_ENCFUNC(function() ... end)"
           );
         }
@@ -4119,9 +4282,9 @@ function ekstrakMacro(src) {
       } else {
         if (args.length !== 1 && args.length !== 3) {
           throw new Error(
-            "LS_ENCFUNC argumen nya harus (function), " +
+            "LS_ENCFUNC arguments must be (function), " +
             "(function, key64hex, runtimeKey), atau " +
-            "directive di awal function"
+            "a directive at the start of a function"
           );
         }
 
@@ -4205,7 +4368,7 @@ function ekstrakMacro(src) {
           macro.jenis === "encfunc")
       ) {
         throw new Error(
-          macro.nama + " ga bisa di dalam LS_PRECHECK"
+          macro.nama + " cannot be inside LS_PRECHECK"
         );
       }
 
@@ -4389,9 +4552,9 @@ function ekstrakMacro(src) {
     cek.free.forEach(function (nama) {
       if (entry.capture.has(nama)) {
         throw new Error(
-          entry.nama + " ga bisa capture local " +
-          nama + " di dalam function, taro di " +
-          "top level atau lewat parameter"
+          entry.nama + " cannot capture local " +
+          nama + " inside a function, put it at " +
+          "top level or pass it as a parameter"
         );
       }
     });
@@ -4418,9 +4581,9 @@ function ekstrakMacro(src) {
         topNames.has(nama)
       ) {
         throw new Error(
-          "LS_PRECHECK ga bisa capture local " +
-          nama + ", precheck jalan sebelum main, " +
-          "cek global atau executor aja"
+          "LS_PRECHECK cannot capture local " +
+          nama + ", precheck runs before main, " +
+          "check globals or the executor only"
         );
       }
     });
@@ -5455,7 +5618,7 @@ function bungkusMacro(code, macro, stateDummy) {
         kodeWarn(entry.jenis) + ";error(" +
         luaLong("[LuauShield] LS-" + kodeErr) +
         ",0) end;" +
-        "local " + vFn + "=" + vChunk + "(" +
+        "local " + vFn + "=" + vChunk + "()(" +
         vEnv + ");" +
         "if type(" + vFn + ")~=" +
         luaLong("function") + " then " +
@@ -6291,8 +6454,51 @@ async function buatObfV4(src, pakaiJunk, exeOnly) {
     " )\n\n" + hasil;
 }
 
-function setStatus(t) {
-  statusEl.textContent = t;
+let obfRunning = false;
+
+function logConsole(message, kind) {
+  if (!consoleEl) {
+    return;
+  }
+
+  const time = new Date().toLocaleTimeString(
+    "en-GB", { hour12: false }
+  );
+  const text = "[" + time + "] " + message;
+
+  if (document.createElement) {
+    const line = document.createElement("div");
+
+    line.className = "console-line" +
+      (kind ? " " + kind : "");
+    line.textContent = text;
+    consoleEl.appendChild(line);
+  } else {
+    consoleEl.textContent += text + "\n";
+  }
+
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+function setObfLoading(loading) {
+  obfRunning = loading;
+
+  if (buatBtn) {
+    buatBtn.disabled = loading;
+    buatBtn.classList.toggle("loading", loading);
+    buatBtn.setAttribute(
+      "aria-busy", loading ? "true" : "false"
+    );
+  }
+
+  if (buatLabel) {
+    buatLabel.textContent = loading ?
+      "Obfuscating..." : "Obfuscated";
+  }
+
+  if (buatSpinner) {
+    buatSpinner.hidden = !loading;
+  }
 }
 
 function pilihTab(nama) {
@@ -6316,15 +6522,17 @@ function salinManual() {
   output.select();
 
   if (document.execCommand("copy")) {
-    setStatus("udah ke copy");
+    logConsole("output copied", "success");
   } else {
-    setStatus("output nya udah ke-select, copy manual ya");
+    logConsole(
+      "output is selected, copy it manually"
+    );
   }
 }
 
 function copyOutput() {
   if (!output.value) {
-    setStatus("output nya masih kosong");
+    logConsole("output is still empty", "error");
     return;
   }
 
@@ -6332,7 +6540,7 @@ function copyOutput() {
     navigator.clipboard
       .writeText(output.value)
       .then(function () {
-        setStatus("udah ke copy");
+        logConsole("output copied", "success");
       })
       .catch(salinManual);
   } else {
@@ -6380,39 +6588,54 @@ function pilihVersion(item) {
   exeRow.hidden = version === "v3" || version === "v4";
 
   if (version === "v2") {
-    setStatus(
-      "version nya v2, VM nya di server, " +
-      "key nya sekali pakai, macro LS"
+    logConsole(
+      "v2 selected, server VM, one-time key, LS macros"
     );
   } else if (version === "v3") {
-    setStatus(
-      "version nya v3, exe only, anti bot, " +
-      "rem VM, freeze frame, macro LS"
+    logConsole(
+      "v3 selected, exe only, anti bot, VM rem, " +
+      "freeze frame, LS macros"
     );
   } else if (version === "v4") {
-    setStatus(
-      "version nya v4, exe only, double VM, " +
-      "guardian vkey, freeze, macro LS"
+    logConsole(
+      "v4 selected, exe only, double VM, guardian " +
+      "vkey, freeze, anti tamper, LS macros"
     );
   } else if (version === "v1") {
-    setStatus(
-      "version nya v1, macro LS_PRECHECK, " +
-      "LS_ENCSTRING, LS_ENCFUNC, LS_NO_VIRTUALIZE"
+    logConsole(
+      "v1 selected, LS_PRECHECK, LS_ENCSTRING, " +
+      "LS_ENCFUNC, LS_NO_VIRTUALIZE"
     );
   } else {
-    setStatus("version nya " + version);
+    logConsole(version + " selected");
   }
 }
 
-document.getElementById("buat").addEventListener(
+buatBtn.addEventListener(
   "click",
   async function () {
+    if (obfRunning) {
+      return;
+    }
+
+    const activeVersion = version;
+
     if (!input.value.trim()) {
       output.value = "";
       pilihTab("input");
-      setStatus("input nya masih kosong, taro code dulu");
+      logConsole(
+        activeVersion + " failed, input is empty",
+        "error"
+      );
       return;
     }
+
+    setObfLoading(true);
+    logConsole(activeVersion + " started");
+
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 30);
+    });
 
     let code = "";
 
@@ -6448,40 +6671,54 @@ document.getElementById("buat").addEventListener(
 
       if (e.message &&
           e.message.startsWith("LS_")) {
-        setStatus(
-          e.message + ", output ga di taro"
+        logConsole(
+          activeVersion + " failed, " + e.message,
+          "error"
         );
       } else if (version === "v2" ||
                  version === "v3" ||
                  version === "v4") {
-        setStatus(
-          "server key nya ga bisa dihubungi, " +
-          e.message + ", output ga di taro"
+        logConsole(
+          activeVersion + " failed, server key " +
+          "could not be reached, " + e.message,
+          "error"
         );
       } else {
-        setStatus("test obf nya gagal, output ga di taro");
+        logConsole(
+          activeVersion + " failed, obfuscation " +
+          "test failed",
+          "error"
+        );
       }
 
+      setObfLoading(false);
       return;
     }
 
     if (!code) {
-      setStatus("version nya belum ada");
+      logConsole(
+        activeVersion + " failed, version is not ready",
+        "error"
+      );
+      setObfLoading(false);
       return;
     }
 
     output.value = code;
     pilihTab("output");
+    logConsole(
+      activeVersion + " finished, output is ready",
+      "success"
+    );
 
     if (version === "v2" || version === "v3" ||
         version === "v4") {
-      setStatus(
-        "udah jadi, sekali pakai, jalanin " +
-        "sebelum 30 menit, klik Copy"
+      logConsole(
+        "one-time key, run it within 30 minutes"
       );
-    } else {
-      setStatus("udah jadi, test nya lolos, klik Copy");
     }
+
+    setObfLoading(false);
   }
 );
 
@@ -6493,7 +6730,7 @@ document.getElementById("hapus").addEventListener(
     input.value  = "";
     output.value = "";
     pilihTab("input");
-    setStatus("udah di hapus semua");
+    logConsole("input and output cleared");
     input.focus();
   }
 );
@@ -6518,11 +6755,9 @@ document.getElementById("fileInput").addEventListener(
     try {
       input.value = await file.text();
       pilihTab("input");
-      setStatus(
-        "file nya udah ke upload: " + file.name
-      );
+      logConsole("file uploaded: " + file.name, "success");
     } catch {
-      setStatus("file nya gagal di baca");
+      logConsole("file could not be read", "error");
     }
 
     event.target.value = "";
@@ -6556,3 +6791,10 @@ document.addEventListener("keydown", function (event) {
     tutupVersion();
   }
 });
+
+if (typeof lucide !== "undefined" &&
+    lucide.createIcons) {
+  lucide.createIcons();
+}
+
+logConsole("console ready, v4 selected");
