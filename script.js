@@ -1066,7 +1066,20 @@ async function buatObfV2(src, pakaiJunk, exeOnly) {
   );
 
   if (!res.ok) {
-    throw new Error("server build gagal");
+    let detail = "";
+
+    try {
+      const dataError = await res.json();
+
+      detail = dataError.error || "";
+    } catch {
+      detail = "";
+    }
+
+    throw new Error(
+      "server balas " + res.status +
+      (detail ? ", " + detail.slice(0, 80) : "")
+    );
   }
 
   const data = await res.json();
@@ -1210,7 +1223,7 @@ document.getElementById("buat").addEventListener(
       if (version === "v2") {
         setStatus(
           "server key nya ga bisa dihubungi, " +
-          "output ga di taro"
+          e.message + ", output ga di taro"
         );
       } else {
         setStatus("test obf nya gagal, output ga di taro");
