@@ -345,7 +345,28 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
       return encRaw.includes(ch);
     }
   );
-  const usedAlphabet = usedList.join("");
+
+  for (let i = usedList.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = usedList[i];
+
+    usedList[i] = usedList[j];
+    usedList[j] = tmp;
+  }
+
+  const hurufChunks = [];
+  let posHuruf = 0;
+
+  while (posHuruf < usedList.length) {
+    const ambilHuruf = acak(1, 3);
+
+    hurufChunks.push(
+      usedList.slice(posHuruf, posHuruf + ambilHuruf).join("")
+    );
+    posHuruf += ambilHuruf;
+  }
+
+  const usedAlphabet = hurufChunks.join(", ");
   const usedIndex = usedList.map(
     function (ch) {
       return alphabet91.indexOf(ch) + 1;
@@ -379,6 +400,7 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   const vIndexProxy2 = namaBaru(namaState);
   const vOutProxy1   = namaBaru(namaState);
   const vOutProxy2   = namaBaru(namaState);
+  const vHurufClean  = namaBaru(namaState);
 
   parts.push("local " + vDataProxy1 + "=" + vData);
   parts.push("local " + vDataProxy2 + "=" + vDataProxy1);
@@ -388,6 +410,10 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   parts.push("local " + vIndexProxy2 + "=" + vIndexProxy1);
   parts.push("local " + vOutProxy1 + "=" + vOut);
   parts.push("local " + vOutProxy2 + "=" + vOutProxy1);
+  parts.push(
+    "local " + vHurufClean + "=string.gsub(" +
+    vHurufProxy2 + ",[[, ]],[[]])"
+  );
 
   if (pakaiJunk) {
     const vJunk = namaBaru(namaState);
@@ -457,12 +483,12 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     "for " + vPos + "=1,#" + vClean + ",2 do " +
     "local " + vA + "=" + vIndexProxy2 +
     "[string.find(" +
-    vHurufProxy2 + ",string.sub(" +
+    vHurufClean + ",string.sub(" +
     vClean + "," + vPos + "," + vPos + "),1,true)]-1;" +
     "if " + vPos + "+1<=#" + vClean + " then " +
     "local " + vB + "=" + vIndexProxy2 +
     "[string.find(" +
-    vHurufProxy2 + ",string.sub(" +
+    vHurufClean + ",string.sub(" +
     vClean + "," + vPos + "+1," + vPos + "+1),1,true)]-1;" +
     "local " + vVal + "=" + vA + "+" + vB + "*91;" +
     "local " + vLow + "=" + vVal + "%8192;" +
