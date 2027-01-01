@@ -749,6 +749,22 @@
         return list.join(",");
       }
 
+      function luaLong(s) {
+        let level = 0;
+
+        while (
+          s.includes("]" + "=".repeat(level) + "]") ||
+          s.endsWith("]" + "=".repeat(level))
+        ) {
+          level++;
+        }
+
+        const eq = "=".repeat(level);
+        const isi = s.startsWith("\n") ? "\n" + s : s;
+
+        return "[" + eq + "[" + isi + "]" + eq + "]";
+      }
+
       function buatJunkFuse(namaState) {
         const parts = [];
         const opcode = [];
@@ -809,9 +825,9 @@
           "local " + vCheck + "=0;" +
           "if " + vEnvJunk + " then " +
           vCheck + "=" + vCheck + "+1 end;" +
-          "if type(string.find)==\"function\" then " +
+          "if type(string.find)==[[function]] then " +
           vCheck + "=" + vCheck + "+2 end;" +
-          "if type(table.concat)==\"function\" then " +
+          "if type(table.concat)==[[function]] then " +
           vCheck + "=" + vCheck + "+4 end;" +
           "if " + vOpaque + "~=0 then " +
           vCheck + "=" + vCheck + "+999 end;" +
@@ -847,14 +863,14 @@
 
         parts.push(
           "do local " + vConst + "={" + konstanta.join(",") +
-          ",\"" + teksAcak(12) + "\",true,false};" +
+          "," + luaLong(teksAcak(12)) + ",true,false};" +
           "local " + vSum + "=0;" +
           "for " + vI + "=1,#" + vConst + " do " +
-          "if type(" + vConst + "[" + vI + "])==\"number\" then " +
+          "if type(" + vConst + "[" + vI + "])==[[number]] then " +
           vSum + "=" + vSum + "+" + vConst + "[" + vI + "] end end;" +
           "local " + vTxt + "=string.char(" +
           angka(kodeHuruf) + ");" +
-          "if type(" + vTxt + ")==\"string\" then " +
+          "if type(" + vTxt + ")==[[string]] then " +
           vSum + "=" + vSum + "+#" + vTxt + " end;" +
           "if " + vSum + "==123456 then " +
           vSum + "=" + vSum + "+1 end end"
@@ -975,33 +991,62 @@
           enc = mixed;
         }
 
+        const usedList = alphabet91.split("").filter(
+          function (ch) {
+            return encRaw.includes(ch);
+          }
+        );
+        const usedAlphabet = usedList.join("");
+        const usedIndex = usedList.map(
+          function (ch) {
+            return alphabet91.indexOf(ch) + 1;
+          }
+        );
+
         const chunks = [];
 
         for (let i = 0; i < enc.length; i += 96) {
-          const part = enc.slice(i, i + 96).replace(/"/g, "\\\"");
-
-          chunks.push("\"" + part + "\"");
+          chunks.push(luaLong(enc.slice(i, i + 96)));
         }
 
         const parts = [];
         const vData  = namaBaru(namaState);
         const vHuruf = namaBaru(namaState);
+        const vIndex = namaBaru(namaState);
         const vOut   = namaBaru(namaState);
 
         parts.push("local " + vData + "=" + chunks.join(".."));
+        parts.push("local " + vHuruf + "=" + luaLong(usedAlphabet));
         parts.push(
-          "local " + vHuruf + "=\"" +
-          alphabet91.replace(/"/g, "\\\"") + "\""
+          "local " + vIndex + "={" + usedIndex.join(",") + "}"
         );
         parts.push("local " + vOut + "={}");
+
+        const vDataProxy1  = namaBaru(namaState);
+        const vDataProxy2  = namaBaru(namaState);
+        const vHurufProxy1 = namaBaru(namaState);
+        const vHurufProxy2 = namaBaru(namaState);
+        const vIndexProxy1 = namaBaru(namaState);
+        const vIndexProxy2 = namaBaru(namaState);
+        const vOutProxy1   = namaBaru(namaState);
+        const vOutProxy2   = namaBaru(namaState);
+
+        parts.push("local " + vDataProxy1 + "=" + vData);
+        parts.push("local " + vDataProxy2 + "=" + vDataProxy1);
+        parts.push("local " + vHurufProxy1 + "=" + vHuruf);
+        parts.push("local " + vHurufProxy2 + "=" + vHurufProxy1);
+        parts.push("local " + vIndexProxy1 + "=" + vIndex);
+        parts.push("local " + vIndexProxy2 + "=" + vIndexProxy1);
+        parts.push("local " + vOutProxy1 + "=" + vOut);
+        parts.push("local " + vOutProxy2 + "=" + vOutProxy1);
 
         if (pakaiJunk) {
           const vJunk = namaBaru(namaState);
 
           parts.push(
-            "local " + vJunk + "=string.gsub(\"" +
-            teksAcak(48) +
-            "\",\"[aeiou]\",\"\")"
+            "local " + vJunk + "=string.gsub(" +
+            luaLong(teksAcak(48)) +
+            "," + luaLong("[aeiou]") + ",[[]])"
           );
 
           for (const p of buatJunkFuse(namaState)) {
@@ -1046,8 +1091,8 @@
         const vRun    = namaBaru(namaState);
 
         parts.push("local " + vState + "=1");
-        parts.push("local " + vClean + "=\"\"");
-        parts.push("local " + vText + "=\"\"");
+        parts.push("local " + vClean + "=[[]]");
+        parts.push("local " + vText + "=[[]]");
         parts.push(
           "local " + vEnv + "," + vFn + "," + vGen + "," + vRun
         );
@@ -1057,17 +1102,19 @@
           "if not " + vFn + " then " + vState + "=0 " +
           "else " + vState + "=4 end " +
           "elseif " + vState + "==1 then " +
-          vClean + "=string.gsub(" + vData + ",\"'\",\"\");" +
+          vClean + "=string.gsub(" + vDataProxy2 + ",[[']],[[]]);" +
           "local " + vAcc + "=0;" +
           "local " + vBits + "=0;" +
           "for " + vPos + "=1,#" + vClean + ",2 do " +
-          "local " + vA + "=string.find(" +
-          vHuruf + ",string.sub(" +
-          vClean + "," + vPos + "," + vPos + "),1,true)-1;" +
+          "local " + vA + "=" + vIndexProxy2 +
+          "[string.find(" +
+          vHurufProxy2 + ",string.sub(" +
+          vClean + "," + vPos + "," + vPos + "),1,true)]-1;" +
           "if " + vPos + "+1<=#" + vClean + " then " +
-          "local " + vB + "=string.find(" +
-          vHuruf + ",string.sub(" +
-          vClean + "," + vPos + "+1," + vPos + "+1),1,true)-1;" +
+          "local " + vB + "=" + vIndexProxy2 +
+          "[string.find(" +
+          vHurufProxy2 + ",string.sub(" +
+          vClean + "," + vPos + "+1," + vPos + "+1),1,true)]-1;" +
           "local " + vVal + "=" + vA + "+" + vB + "*91;" +
           "local " + vLow + "=" + vVal + "%8192;" +
           vAcc + "=" + vAcc + "+" + vVal + "*(2^" + vBits + ");" +
@@ -1075,7 +1122,7 @@
           vBits + "=" + vBits + "+13 " +
           "else " + vBits + "=" + vBits + "+14 end;" +
           "while " + vBits + ">=8 do " +
-          vOut + "[#" + vOut + "+1]=string.char(" +
+          vOutProxy2 + "[#" + vOutProxy2 + "+1]=string.char(" +
           vAcc + "%256);" +
           vAcc + "=math.floor(" + vAcc + "/256);" +
           vBits + "=" + vBits + "-8 end " +
@@ -1083,9 +1130,10 @@
           vAcc + "=" + vAcc + "+" + vA + "*(2^" + vBits + ");" +
           vBits + "=" + vBits + "+7;" +
           "if " + vBits + ">=8 then " +
-          vOut + "[#" + vOut + "+1]=string.char(" +
+          vOutProxy2 + "[#" + vOutProxy2 + "+1]=string.char(" +
           vAcc + "%256) end end end;" +
-          vText + "=string.reverse(table.concat(" + vOut + "));" +
+          vText + "=string.reverse(table.concat(" +
+          vOutProxy2 + "));" +
           vState + "=2 " +
           "elseif " + vState + "==4 then " +
           vRun + "=" + vFn + "(" + vText + ");" +
@@ -1217,7 +1265,7 @@
         if (version === "v2") {
           setStatus(
             "v2 nanti, system nya sama kayak v1, " +
-            "ada perubahan sedikit"
+            "ada perubahan sedikit, VM nya di v2"
           );
         } else {
           setStatus("version nya " + version);
@@ -1230,7 +1278,7 @@
           if (version === "v2") {
             setStatus(
               "v2 nanti, system nya sama kayak v1, " +
-              "ada perubahan sedikit, pakai v1 dulu"
+              "ada perubahan sedikit, VM nya di v2, pakai v1 dulu"
             );
             return;
           }
