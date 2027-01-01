@@ -1457,7 +1457,8 @@ function decryptVM(enc, key) {
   return hasil;
 }
 
-function buatVM(src, stateArg) {
+function buatVM(src, stateArg, freezeKey) {
+  freezeKey = freezeKey || teksAcak(18);
   const bytes = Array.from(new TextEncoder().encode(src));
   const seed = randomSeed();
   const key = keyDariSeed(seed);
@@ -1647,6 +1648,8 @@ function buatVM(src, stateArg) {
   const vTabelCharVM = namaBaru(namaState);
   const vOkVM = namaBaru(namaState);
   const vErrVM = namaBaru(namaState);
+  const vGenFreeze = namaBaru(namaState);
+  const vFreezeTbl = namaBaru(namaState);
 
   const chunkText = chunkEnc.map(function (chunk) {
     return "{" + chunk.join(",") + "}";
@@ -1833,7 +1836,16 @@ function buatVM(src, stateArg) {
     " then " +
     "if type(" + vR + "[" + vB + "[" + vPc +
     "]])~=[[function]] then " + vRem + "(713) " +
-    "else " + vCalling + "=true;" +
+    "else " +
+    "local " + vGenFreeze +
+    "=(getgenv and getgenv()) or _G;" +
+    "local " + vFreezeTbl + "=" + vGenFreeze +
+    " and " + vGenFreeze + "[ " +
+    luaLong(freezeKey) + " ];" +
+    "if type(" + vFreezeTbl +
+    ")==[[table]] then " + vFreezeTbl +
+    ".done=true end;" +
+    vCalling + "=true;" +
     vR + "[" + vA + "[" + vPc + "]]=" +
     (stateArg ?
       "table.pack(" + vR + "[" + vB + "[" + vPc +
@@ -1984,7 +1996,10 @@ function buatVM(src, stateArg) {
   return ubahNumberHex(parts.join(";") + ";");
 }
 
-function buatLoaderVM(buildId, secretHash, pakaiState) {
+function buatLoaderVM(
+  buildId, secretHash, pakaiState, freezeKey
+) {
+  freezeKey = freezeKey || teksAcak(18);
   const namaState = {
     n: 0,
     pakai: new Set()
@@ -2033,13 +2048,18 @@ function buatLoaderVM(buildId, secretHash, pakaiState) {
   const vFn = namaBaru(namaState);
   const vDecoy = namaBaru(namaState);
   const vTabelCharLoader = namaBaru(namaState);
+  const vFreezeState = namaBaru(namaState);
+  const vGenFreeze = namaBaru(namaState);
+  const vSpawn = namaBaru(namaState);
+  const vMulaiFreeze = namaBaru(namaState);
+  const vDeadline = namaBaru(namaState);
 
   const share1 = randomSeed();
   const share2 = (secretHash ^ share1) >>> 0;
   const baseUrl = "https://" + domainWeb +
     "/api/session?id=" + buildId;
 
-  const blokMain =
+  let blokMain =
     vLs0 + "=loadstring or load;" +
     vHg0 + "=game and game.HttpGet;" +
     vSc0 + "=string.char;" +
@@ -2214,7 +2234,46 @@ function buatLoaderVM(buildId, secretHash, pakaiState) {
       vArgs + ",1," + vArgs + ".n)))" :
       vRet + "=table.pack(" + vFn +
       "((table.unpack or unpack)(" +
-      vArgs + ",1," + vArgs + ".n)))");
+      vArgs + ",1," + vArgs + ".n)))") +
+    ";" + vFreezeState + ".done=true;" +
+    "if " + vGenFreeze + " then " +
+    vGenFreeze + "[ " + luaLong(freezeKey) +
+    " ]=nil end";
+
+  blokMain = blokMain
+    .split(";return 0 end")
+    .join(
+      ";" + vFreezeState +
+      ".done=true;return 0 end"
+    );
+
+  const blokFreezeCycle =
+    "local " + vMulaiFreeze + "=os.clock();" +
+    "while not " + vFreezeState +
+    ".done and os.clock()-" + vMulaiFreeze +
+    "<15 do " +
+    "local " + vDeadline + "=os.clock()+0.5;" +
+    "while os.clock()<" + vDeadline +
+    " do end;" +
+    "if not " + vFreezeState + ".done then " +
+    "if task and task.wait then task.wait(0.2) " +
+    "elseif wait then wait(0.2) " +
+    "else break end end end";
+
+  const blokFreeze =
+    vFreezeState + "={done=false};" +
+    vGenFreeze + "=(getgenv and getgenv()) or _G;" +
+    "if " + vGenFreeze + " then " +
+    vGenFreeze + "[ " + luaLong(freezeKey) +
+    " ]=" + vFreezeState + " end;" +
+    "local " + vSpawn +
+    "=(task and task.spawn) or spawn;" +
+    "if " + vSpawn + " then " + vSpawn +
+    "(function() " +
+    buatCFFStrong(
+      namaState, [blokFreezeCycle], 512
+    ) +
+    " end) end";
 
   const parts = [];
 
@@ -2222,7 +2281,8 @@ function buatLoaderVM(buildId, secretHash, pakaiState) {
   parts.push("local " + vArgs + "=table.pack(...)");
   parts.push(
     "local " + [
-      vRet, vState, vLs0, vHg0, vSc0, vTc0
+      vRet, vState, vLs0, vHg0, vSc0, vTc0,
+      vFreezeState, vGenFreeze
     ].join(",")
   );
 
@@ -2253,6 +2313,7 @@ function buatLoaderVM(buildId, secretHash, pakaiState) {
       blokListLoader.push(grup);
     }
   );
+  blokListLoader.push(blokFreeze);
   blokListLoader.push(blokMain);
 
   grupJunkLoader.slice(tengahJunkLoader).forEach(
@@ -2274,7 +2335,8 @@ function buatLoaderVM(buildId, secretHash, pakaiState) {
 }
 
 async function buatObfV2(src, pakaiJunk, exeOnly, pakaiState) {
-  const vmCode = buatVM(src, pakaiState);
+  const freezeKey = teksAcak(18);
+  const vmCode = buatVM(src, pakaiState, freezeKey);
   const jumlahPart = Math.max(
     3,
     Math.min(4, Math.ceil(vmCode.length / 60000))
@@ -2328,7 +2390,7 @@ async function buatObfV2(src, pakaiJunk, exeOnly, pakaiState) {
   }
 
   const loader = buatLoaderVM(
-    data.id, secretHash, pakaiState
+    data.id, secretHash, pakaiState, freezeKey
   );
 
   return buatObfV1(loader, pakaiJunk, exeOnly);
@@ -3264,7 +3326,7 @@ function pilihVersion(item) {
   } else if (version === "v3") {
     setStatus(
       "version nya v3, exe only, anti bot, " +
-      "rem VM"
+      "rem VM, freeze frame"
     );
   } else {
     setStatus("version nya " + version);
@@ -3348,6 +3410,37 @@ document.getElementById("hapus").addEventListener(
     pilihTab("input");
     setStatus("udah di hapus semua");
     input.focus();
+  }
+);
+
+document.getElementById("upload").addEventListener(
+  "click",
+  function () {
+    document.getElementById("fileInput").click();
+  }
+);
+
+document.getElementById("fileInput").addEventListener(
+  "change",
+  async function (event) {
+    const file = event.target.files &&
+      event.target.files[0];
+
+    if (!file) {
+      return;
+    }
+
+    try {
+      input.value = await file.text();
+      pilihTab("input");
+      setStatus(
+        "file nya udah ke upload: " + file.name
+      );
+    } catch {
+      setStatus("file nya gagal di baca");
+    }
+
+    event.target.value = "";
   }
 );
 
