@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><style>
+@font-face {
+  font-family: "Optimistic";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/OptimisticAI_VF_Optimized.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Optimistic Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/OptimisticMono_W_TextRegular.woff2") format("woff2");
+}
+:where(html) {
+  font-family: "Optimistic", system-ui, sans-serif;
+}
+:where(code, pre, kbd, samp) {
+  font-family: "Optimistic Mono", ui-monospace, monospace;
+}
+</style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OBF V1</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#e7e7e7;background-image:radial-gradient(#c9c9c9 1.2px,transparent 1.2px);background-size:22px 22px;color:#111;font-family:Arial,Helvetica,sans-serif;padding:22px 14px 34px}
+.wrap{max-width:1120px;margin:0 auto}
+.top{display:flex;align-items:center;gap:16px;background:#fff;border:2px solid #111;border-radius:18px;padding:18px;box-shadow:0 8px 0 #111,0 20px 34px rgba(0,0,0,.16)}
+.logo{width:62px;height:62px;flex:0 0 62px;display:grid;place-items:center;background:#111;color:#fff;font-size:24px;font-weight:800;border-radius:14px;box-shadow:6px 6px 0 #bdbdbd,12px 12px 0 #8f8f8f;transform:rotate(-3deg)}
+.title{flex:1;min-width:0}
+h1{margin:0;font-size:34px;letter-spacing:2px;line-height:1}
+.title p{margin:7px 0 0;color:#666;font-weight:700;letter-spacing:1px}
+.badge{border:2px solid #111;background:#111;color:#fff;border-radius:10px;padding:8px 12px;font-weight:800;box-shadow:0 5px 0 #8f8f8f}
+.panel{background:#fff;border:2px solid #111;border-radius:18px;box-shadow:0 8px 0 #111,0 20px 34px rgba(0,0,0,.14)}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:22px;padding:16px}
+.check{display:flex;align-items:center;gap:9px;font-weight:800;cursor:pointer;user-select:none;padding:10px 12px;border:2px solid #111;border-radius:12px;background:#f4f4f4;box-shadow:0 5px 0 #111}
+.check:active{transform:translateY(3px);box-shadow:0 2px 0 #111}
+.check input{display:none}
+.check span{width:20px;height:20px;border:2px solid #111;border-radius:6px;background:#fff;box-shadow:inset 0 3px 0 #d9d9d9;position:relative}
+.check input:checked+span{background:#111}
+.check input:checked+span:after{content:"";position:absolute;left:5px;top:1px;width:6px;height:11px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.btn{border:2px solid #111;background:#fff;color:#111;border-radius:12px;padding:12px 18px;font:inherit;font-weight:800;cursor:pointer;box-shadow:0 6px 0 #111;transition:transform .08s,box-shadow .08s}
+.btn:hover{transform:translateY(-1px);box-shadow:0 7px 0 #111}
+.btn:active{transform:translateY(5px);box-shadow:0 1px 0 #111}
+.btn.main{background:#111;color:#fff;box-shadow:0 6px 0 #777;margin-left:auto}
+.btn.main:hover{box-shadow:0 7px 0 #777}
+.btn.main:active{box-shadow:0 1px 0 #777}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:22px}
+.box{padding:16px}
+.box.dark{background:#151515;color:#fff}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.head h2{margin:0;font-size:18px;letter-spacing:1px}
+.head span{font-size:13px;font-weight:800;color:#777;background:#eee;border:2px solid #111;border-radius:10px;padding:5px 10px}
+.dark .head span{background:#2a2a2a;color:#ddd;border-color:#555}
+textarea{width:100%;height:420px;resize:vertical;border:2px solid #111;border-radius:14px;background:#f7f7f7;color:#111;padding:15px;font-family:Consolas,Monaco,monospace;font-size:14px;line-height:1.55;outline:none;box-shadow:inset 0 5px 12px rgba(0,0,0,.14)}
+textarea:focus{background:#fff}
+.dark textarea{background:#050505;color:#f2f2f2;border-color:#555;box-shadow:inset 0 5px 14px rgba(255,255,255,.08)}
+.status{margin:22px 2px 0;background:#fff;border:2px solid #111;border-radius:14px;padding:14px 16px;font-weight:800;box-shadow:0 6px 0 #111}
+@media(max-width:760px){.grid{grid-template-columns:1fr}textarea{height:300px}.btn.main{margin-left:0}h1{font-size:28px}.logo{width:54px;height:54px;flex-basis:54px}.badge{display:none}.controls .btn{flex:1}.check{flex:1;justify-content:center}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+<div class="logo">V1</div>
+<div class="title">
+<h1>OBF V1</h1>
+<p>Lua / Luau</p>
+</div>
+<div class="badge">EZ</div>
+</header>
+<section class="panel controls">
+<label class="check"><input type="checkbox" id="junk" checked><span></span>Junk</label>
+<label class="check"><input type="checkbox" id="exe"><span></span>Exe only</label>
+<button class="btn main" id="buat" type="button">Buat Obf</button>
+<button class="btn" id="copy" type="button">Copy</button>
+<button class="btn" id="contoh" type="button">Contoh</button>
+<button class="btn" id="hapus" type="button">Hapus</button>
+</section>
+<section class="grid">
+<div class="panel box">
+<div class="head"><h2>Input</h2><span id="inCount">0 char</span></div>
+<textarea id="input" spellcheck="false" placeholder="taro code di sini"></textarea>
+</div>
+<div class="panel box dark">
+<div class="head"><h2>Output</h2><span id="outCount">0 char</span></div>
+<textarea id="output" spellcheck="false" readonly placeholder="hasil nya di sini"></textarea>
+</div>
+</section>
+<p class="status" id="status">isi input dulu, terus klik Buat Obf</p>
+</main>
+<script src="script.js"></script>
+<script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){if(navigator.userActivation&&navigator.userActivation.isActive)parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script></body>
+</html>
