@@ -791,11 +791,6 @@
         "exe game ga ada": 201,
         "exe service ga ada": 202,
         "exe service": 203,
-        "fake crash data ga ada": 301,
-        "fake crash restore fps": 302,
-        "fake crash set fps": 303,
-        "fake crash setfpscap ga ada": 304,
-        "obf lewat 4 detik": 305,
         "line load": 401,
         "sambung line state": 402,
         "statement state": 403,
@@ -814,6 +809,12 @@
         "vm opcode": 705,
         "vm string.char": 706,
         "vm table.concat": 707,
+        "vm rem": 710,
+        "vm langkah": 711,
+        "vm chunk rusak": 712,
+        "vm register rusak": 713,
+        "vm error": 714,
+        "vm kesehatan": 715,
         "anti hook": 801
       };
 
@@ -1769,8 +1770,8 @@
           vText + "=[[]]"
         ].join(";");
 
-        const jumlahJunk = 15 + Math.min(
-          15, Math.floor(bytes.length / 1024)
+        const jumlahJunk = 6 + Math.min(
+          3, Math.floor(bytes.length / 4096)
         );
         const grupJunk = [];
 
@@ -1832,10 +1833,24 @@
         const vB    = namaBaru(namaState);
         const vVal  = namaBaru(namaState);
         const vLow  = namaBaru(namaState);
+        const vMap  = namaBaru(namaState);
+        const vTabelChar = namaBaru(namaState);
+        const vPow  = namaBaru(namaState);
 
         const blokCleanInit =
           vClean + "=string.gsub(" + vDataProxy2 +
           ",[[']],[[]]);" +
+          vMap + "={};" +
+          "for " + vPos + "=1,#" + vHurufClean +
+          " do " + vMap + "[string.byte(" +
+          vHurufClean + "," + vPos + ")]=" +
+          vIndexProxy2 + "[" + vPos + "]-1 end;" +
+          vTabelChar + "={};" +
+          "for " + vPos + "=0,255 do " +
+          vTabelChar + "[" + vPos + "]=string.char(" +
+          vPos + ") end;" +
+          vPow + "={1,2,4,8,16,32,64,128,256,512," +
+          "1024,2048,4096,8192,16384};" +
           vAcc + "=0;" +
           vBits + "=0;" +
           vPos + "=1;" +
@@ -1843,40 +1858,36 @@
           vText + "=[[]]";
 
         const blokPair =
-          "if " + vPos + "<=#" + vClean + " then " +
-          "local " + vA + "=" + vIndexProxy2 +
-          "[string.find(" +
-          vHurufClean + ",string.sub(" +
-          vClean + "," + vPos + "," + vPos +
-          "),1,true)]-1;" +
-          "if " + vPos + "+1<=#" + vClean + " then " +
-          "local " + vB + "=" + vIndexProxy2 +
-          "[string.find(" +
-          vHurufClean + ",string.sub(" +
-          vClean + "," + vPos + "+1," + vPos +
-          "+1),1,true)]-1;" +
+          "local " + vA + "," + vB +
+          "=string.byte(" + vClean + "," +
+          vPos + "," + vPos + "+1);" +
+          vA + "=" + vMap + "[" + vA + "];" +
+          "if " + vB + " then " +
+          vB + "=" + vMap + "[" + vB + "];" +
           "local " + vVal + "=" + vA + "+" + vB +
           "*91;" +
           "local " + vLow + "=" + vVal + "%8192;" +
           vAcc + "=" + vAcc + "+" + vVal +
-          "*(2^" + vBits + ");" +
+          "*" + vPow + "[" + vBits + "+1];" +
           "if " + vLow + ">88 then " +
           vBits + "=" + vBits + "+13 " +
           "else " + vBits + "=" + vBits + "+14 end;" +
           "while " + vBits + ">=8 do " +
           vOutProxy2 + "[#" + vOutProxy2 +
-          "+1]=string.char(" + vAcc + "%256);" +
+          "+1]=" + vTabelChar + "[" + vAcc +
+          "%256];" +
           vAcc + "=math.floor(" + vAcc + "/256);" +
           vBits + "=" + vBits + "-8 end " +
           "else " +
           vAcc + "=" + vAcc + "+" + vA +
-          "*(2^" + vBits + ");" +
+          "*" + vPow + "[" + vBits + "+1];" +
           vBits + "=" + vBits + "+7;" +
           "if " + vBits + ">=8 then " +
           vOutProxy2 + "[#" + vOutProxy2 +
-          "+1]=string.char(" + vAcc + "%256) end " +
+          "+1]=" + vTabelChar + "[" + vAcc +
+          "%256] end " +
           "end;" +
-          vPos + "=" + vPos + "+2 end";
+          vPos + "=" + vPos + "+2";
 
         const blokReverse =
           vText + "=string.reverse(table.concat(" +
@@ -1884,22 +1895,11 @@
           "if #" + vText + "==0 and #" + vClean +
           ">0 then " + vText + "=" + vText + " end";
 
-        const blokTranslate = buatCFFOri(
-          namaState,
-          vXor,
-          [
-            blokCleanInit,
-            {
-              code: blokPair,
-              ulang: {
-                kondisi: vPos + "<=#" + vClean,
-                ke: 1
-              }
-            },
-            blokReverse
-          ],
-          bytes.length
-        );
+        const blokTranslate =
+          blokCleanInit + ";" +
+          "while " + vPos + "<=#" + vClean +
+          " do " + blokPair + " end;" +
+          blokReverse;
 
         const vGenEnv = namaBaru(namaState);
         const vErr    = namaBaru(namaState);
@@ -2007,7 +2007,7 @@
         parts.push(
           "local " + [
             vEnv, vFn, vGen, vRun, vRet, vAcc, vBits, vErr,
-            vLs0, vSc0, vTc0
+            vLs0, vSc0, vTc0, vMap, vTabelChar, vPow
           ].join(",")
         );
         const blokList = [];
@@ -2142,8 +2142,8 @@
 
         const chunks = [];
 
-        for (let i = 0; i < enc.length; i += 96) {
-          chunks.push(enc.slice(i, i + 96));
+        for (let i = 0; i < enc.length; i += 1024) {
+          chunks.push(enc.slice(i, i + 1024));
         }
 
         const namaOpcode = [
@@ -2186,7 +2186,7 @@
             b: 5
           });
 
-          if ((i + 1) % 2 === 0) {
+          if ((i + 1) % 8 === 0) {
             logical.push({
               op: opcode.fake,
               a: acak(10, 999),
@@ -2304,6 +2304,15 @@
         const vSc0 = namaBaru(namaState);
         const vTc0 = namaBaru(namaState);
         const vDecoy = namaBaru(namaState);
+        const vRem = namaBaru(namaState);
+        const vRemKode = namaBaru(namaState);
+        const vSehat = namaBaru(namaState);
+        const vLangkah = namaBaru(namaState);
+        const vBatas = namaBaru(namaState);
+        const vCalling = namaBaru(namaState);
+        const vTabelCharVM = namaBaru(namaState);
+        const vOkVM = namaBaru(namaState);
+        const vErrVM = namaBaru(namaState);
 
         const chunkText = chunkEnc.map(function (chunk) {
           return "{" + chunk.join(",") + "}";
@@ -2317,6 +2326,19 @@
           vN + "={" + nEnc.join(",") + "}",
           vChunk + "={" + chunkText + "}"
         ].join(";");
+
+        const blokHealthAwal =
+          "if #" + vOp + "~=#" + vA +
+          " or #" + vOp + "~=#" + vB +
+          " or #" + vOp + "~=#" + vN +
+          " or #" + vChunk + "~=" + chunks.length +
+          " then return " + vRem + "(715) end;" +
+          "for " + vI + "=1,#" + vChunk + " do " +
+          "if type(" + vChunk + "[" + vI +
+          "])~=[[table]] or #" + vChunk + "[" + vI +
+          "]==0 or #" + vChunk + "[" + vI +
+          "]>1024 then return " + vRem +
+          "(712) end end";
 
         const blokDecodeArray = [
           "for " + vI + "=1,#" + vOp + " do " +
@@ -2372,6 +2394,10 @@
           "if islclosure and " + vLs0 + " and " +
           "islclosure(" + vLs0 + ") then " +
           kodeWarn("anti hook") + ";return 0 end;" +
+          vTabelCharVM + "={};" +
+          "for " + vI + "=0,255 do " +
+          vTabelCharVM + "[" + vI + "]=string.char(" +
+          vI + ") end;" +
           vPc + "=" + posOf[0];
 
         const vKode = namaBaru(namaState);
@@ -2384,18 +2410,30 @@
         const vByte = namaBaru(namaState);
 
         const blokPcStep =
+          vLangkah + "=" + vLangkah + "+1;" +
+          "if " + vLangkah + ">" + vBatas +
+          " then " + vRem + "(711) " +
+          "elseif type(" + vPc + ")~=[[number]] or " +
+          vPc + "<1 or " + vPc + ">#" + vOp +
+          " then " + vRem + "(715) " +
+          "else " +
           "local " + vKode + "=" + vOp + "[" + vPc + "];" +
           "if " + vKode + "==" + opcode.init + " then " +
+          "if " + vA + "[" + vPc + "]~=5381 then " +
+          vRem + "(715) else " +
           vR + "[2]=" + vA + "[" + vPc + "];" +
           vR + "[1]=[[]];" +
-          vPc + "=" + vN + "[" + vPc + "] " +
+          vPc + "=" + vN + "[" + vPc + "] end " +
           "elseif " + vKode + "==" + opcode.decrypt +
           " then " +
           "local " + vIsi + "=" + vChunk + "[" +
           vA + "[" + vPc + "]];" +
+          "if type(" + vIsi + ")~=[[table]] or #" +
+          vIsi + "==0 or #" + vIsi + ">1024 then " +
+          vRem + "(712) else " +
           "local " + vOut + "={};" +
           "local " + vBase + "=(" +
-          vA + "[" + vPc + "]-1)*96;" +
+          vA + "[" + vPc + "]-1)*1024;" +
           "for " + vI + "=1,#" + vIsi + " do " +
           "local " + vPos + "=" + vBase + "+" + vI + ";" +
           "local " + vK + "=" + vKey + "[(" +
@@ -2408,17 +2446,21 @@
           vC + "+" + vK + ")%256;" +
           vR + "[2]=(" + vR + "[2]*33+" +
           vByte + ")%4294967296;" +
-          vOut + "[#" + vOut + "+1]=string.char(" +
-          vByte + ") end;" +
+          vOut + "[#" + vOut + "+1]=" +
+          vTabelCharVM + "[" + vByte + "] end;" +
           vR + "[" + vB + "[" + vPc + "]]=" +
           "table.concat(" + vOut + ");" +
-          vPc + "=" + vN + "[" + vPc + "] " +
+          vPc + "=" + vN + "[" + vPc + "] end " +
           "elseif " + vKode + "==" + opcode.concat +
           " then " +
+          "if type(" + vR + "[" + vA + "[" + vPc +
+          "]])~=[[string]] or type(" + vR + "[" +
+          vB + "[" + vPc + "]])~=[[string]] then " +
+          vRem + "(713) else " +
           vR + "[" + vA + "[" + vPc + "]]=" +
           vR + "[" + vA + "[" + vPc + "]].." +
           vR + "[" + vB + "[" + vPc + "]];" +
-          vPc + "=" + vN + "[" + vPc + "] " +
+          vPc + "=" + vN + "[" + vPc + "] end " +
           "elseif " + vKode + "==" + opcode.fake +
           " then " +
           vR + "[9]=(" + vR + "[9] or 0)+" +
@@ -2427,9 +2469,7 @@
           "elseif " + vKode + "==" + opcode.check +
           " then " +
           "if " + vR + "[2]~=" + vA + "[" + vPc +
-          "] then " +
-          kodeWarn("vm checksum") + ";" +
-          vPc + "=" + vB + "[" + vPc + "] " +
+          "] then " + vRem + "(701) " +
           "else " + vPc + "=" + vN + "[" + vPc +
           "] end " +
           "elseif " + vKode + "==" + opcode.load +
@@ -2438,6 +2478,9 @@
           "string.char~=" + vSc0 + " or " +
           "table.concat~=" + vTc0 + " then " +
           kodeWarn("anti hook") + ";return 0 end;" +
+          "if type(" + vR + "[" + vB + "[" + vPc +
+          "]])~=[[string]] then " + vRem + "(713) " +
+          "else " +
           "local " + vDecoy + "=" + vLs0 + "(" +
           luaLong(
             "local a={10,20,30};local b=0;" +
@@ -2449,11 +2492,14 @@
           vLs0 + "(" +
           vR + "[" + vB + "[" + vPc + "]]);" +
           "if not " + vR + "[" + vA + "[" + vPc +
-          "]] then " + kodeWarn("vm load") +
-          ";return 0 end;" +
-          vPc + "=" + vN + "[" + vPc + "] " +
+          "]] then " + vRem + "(703) " +
+          "else " + vPc + "=" + vN + "[" + vPc +
+          "] end end " +
           "elseif " + vKode + "==" + opcode.call +
           " then " +
+          "if type(" + vR + "[" + vB + "[" + vPc +
+          "]])~=[[function]] then " + vRem + "(713) " +
+          "else " + vCalling + "=true;" +
           vR + "[" + vA + "[" + vPc + "]]=" +
           (stateArg ?
             "table.pack(" + vR + "[" + vB + "[" + vPc +
@@ -2463,16 +2509,18 @@
             "table.pack(" + vR + "[" + vB + "[" + vPc +
             "]]((table.unpack or unpack)(" +
             vArgs + ",1," + vArgs + ".n)));") +
-          vPc + "=" + vN + "[" + vPc + "] " +
+          vCalling + "=false;" +
+          vPc + "=" + vN + "[" + vPc + "] end " +
           "elseif " + vKode + "==" + opcode.return +
           " then " +
+          "if type(" + vR + "[" + vA + "[" + vPc +
+          "]])~=[[table]] then " + vRem + "(713) " +
+          "else " +
           vRet + "=" + vR + "[" + vA + "[" + vPc + "]];" +
-          vPc + "=0 " +
+          vPc + "=0 end " +
           "elseif " + vKode + "==" + opcode.fail +
-          " then " + kodeWarn("vm fail") + ";" +
-          vPc + "=0 " +
-          "else " + kodeWarn("vm opcode") + ";" +
-          vPc + "=0 end";
+          " then " + vRem + "(702) " +
+          "else " + vRem + "(705) end end";
 
         const blokPcInit =
           "if not " + vR + "[1] then " +
@@ -2523,11 +2571,13 @@
         parts.push(
           "local " + [
             vHash, vSeed, vState, vStream,
-            vPc, vI, vJ, vRet, vLs0, vSc0, vTc0
+            vPc, vI, vJ, vRet, vLs0, vSc0, vTc0,
+            vRem, vSehat, vLangkah, vBatas,
+            vCalling, vTabelCharVM
           ].join(",")
         );
-        const jumlahJunkVM = 15 + Math.min(
-          15, Math.floor(bytes.length / 1024)
+        const jumlahJunkVM = 6 + Math.min(
+          3, Math.floor(bytes.length / 4096)
         );
         const junkListVM = buatJunkFuse(
           namaState, vXor, jumlahJunkVM, bytes.length
@@ -2551,6 +2601,7 @@
           }
         );
         blokListVM.push(blokArray);
+        blokListVM.push(blokHealthAwal);
         blokListVM.push(blokDecodeArray);
         blokListVM.push(blokSeed);
         blokListVM.push(blokCheck);
@@ -2561,9 +2612,34 @@
             blokListVM.push(grup);
           }
         );
-        parts.push(buatCFF(
-          namaState, vXor, blokListVM, bytes.length
-        ));
+        parts.push(
+          vRem + "=function(" + vRemKode + ") " +
+          vSehat + "=0;" +
+          vPc + "=0;" +
+          vR + "={};" +
+          vChunk + "=nil;" +
+          vKey + "=nil;" +
+          vStream + "=0;" +
+          "if warn then warn([[[LuauShield] LS-]].." +
+          vRemKode + ") end;" +
+          "return 0 end;" +
+          vSehat + "=100;" +
+          vLangkah + "=0;" +
+          vBatas + "=" + (logical.length + 8) + ";" +
+          vCalling + "=false"
+        );
+        parts.push(
+          "local " + vOkVM + "," + vErrVM +
+          "=pcall(function() " +
+          buatCFF(
+            namaState, vXor, blokListVM, bytes.length
+          ) +
+          " end);" +
+          "if not " + vOkVM + " then " +
+          "if " + vCalling + " then error(" +
+          vErrVM + ",0) " +
+          "else " + vRem + "(714) end end"
+        );
         parts.push(
           "if " + vRet + " then return " +
           "(table.unpack or unpack)(" +
@@ -2622,14 +2698,12 @@
         const vPlain = namaBaru(namaState);
         const vFn = namaBaru(namaState);
         const vDecoy = namaBaru(namaState);
+        const vTabelCharLoader = namaBaru(namaState);
 
         const share1 = randomSeed();
         const share2 = (secretHash ^ share1) >>> 0;
         const baseUrl = "https://" + domainWeb +
           "/api/session?id=" + buildId;
-        const decoyUrl = "https://" + domainWeb +
-          "/api/session?id=" +
-          "00000000000000000000000000000000&step=0";
 
         const blokMain =
           vLs0 + "=loadstring or load;" +
@@ -2685,6 +2759,11 @@
           vData + " end end;" +
           "return " + vRes + " end;" +
 
+          "local " + vTabelCharLoader + "={};" +
+          "for " + vI + "=0,255 do " +
+          vTabelCharLoader + "[" + vI +
+          "]=string.char(" + vI + ") end;" +
+
           "local " + vDecryptFn + "=function(" +
           vP1 + "," + vP2 + ") " +
           "local " + vKey + "={};" +
@@ -2710,11 +2789,10 @@
           ")%256;" +
           vStream + "=(" + vStream + "*33+" +
           vByte + "+" + vK + ")%256;" +
-          vOut + "[#" + vOut + "+1]=string.char(" +
-          vChar + ") end;" +
+          vOut + "[#" + vOut + "+1]=" +
+          vTabelCharLoader + "[" + vChar + "] end;" +
           "return table.concat(" + vOut + ") end;" +
 
-          vFetchFn + "(" + luaLong(decoyUrl) + ");" +
           "local " + vDecoy + "=" + vLs0 + "(" +
           luaLong(
             "local a={5,10,15};local b=0;" +
@@ -2814,14 +2892,10 @@
           ].join(",")
         );
 
-        if (pakaiState) {
-          parts.push(buatFakeCrashMulai(namaState, vState));
-        } else {
-          parts.push(vState + "={}");
-        }
+        parts.push(vState + "={}");
 
         const junkListLoader = buatJunkFuse(
-          namaState, vXor, 15, 512
+          namaState, vXor, 6, 512
         );
         const grupJunkLoader = [];
 
@@ -2868,8 +2942,8 @@
       async function buatObfV2(src, pakaiJunk, exeOnly, pakaiState) {
         const vmCode = buatVM(src, pakaiState);
         const jumlahPart = Math.max(
-          4,
-          Math.min(8, Math.ceil(vmCode.length / 24000))
+          3,
+          Math.min(4, Math.ceil(vmCode.length / 60000))
         );
         const ukuranPart = Math.ceil(
           vmCode.length / jumlahPart
@@ -3056,131 +3130,6 @@
           vStateB + "~=0 do " + cabang +
           "else " + kodeWarn("cffstrong state") + ";" +
           vStateA + "=0;" + vStateB + "=0 end end";
-      }
-
-      function buatFakeCrashMulai(namaState, vState) {
-        const vEnv    = namaBaru(namaState);
-        const vSet    = namaBaru(namaState);
-        const vGet    = namaBaru(namaState);
-        const vOld    = namaBaru(namaState);
-        const vOk     = namaBaru(namaState);
-        const vErr    = namaBaru(namaState);
-        const vMulai  = namaBaru(namaState);
-        const vTmpOk  = namaBaru(namaState);
-        const vTmpVal = namaBaru(namaState);
-
-        return "do " +
-          "local " + vEnv +
-          "=(getgenv and getgenv()) or _G;" +
-          "local " + vSet +
-          "=setfpscap or set_fps_cap or " +
-          vEnv + "[ [[setfpscap]] ] or " +
-          vEnv + "[ [[set_fps_cap]] ];" +
-          "local " + vGet +
-          "=getfpscap or get_fps_cap or " +
-          vEnv + "[ [[getfpscap]] ] or " +
-          vEnv + "[ [[get_fps_cap]] ];" +
-          "local " + vOld + "=60;" +
-          "if " + vGet + " then local " +
-          vTmpOk + "," + vTmpVal +
-          "=pcall(" + vGet + ");" +
-          "if " + vTmpOk + " and type(" + vTmpVal +
-          ")==[[number]] and " + vTmpVal + ">0 then " +
-          vOld + "=" + vTmpVal + " end end;" +
-          "local " + vMulai +
-          "=(tick and tick()) or os.clock();" +
-          "local " + vOk + "=false;" +
-          "local " + vErr + ";" +
-          "if " + vSet + " then " +
-          vOk + "," + vErr + "=pcall(" +
-          vSet + ",0.5);" +
-          "if not " + vOk + " then " +
-          kodeWarnErr("fake crash set fps", vErr) +
-          " end else " +
-          kodeWarn("fake crash setfpscap ga ada") +
-          " end;" +
-          vState + "={fake={set=" + vSet +
-          ",old=" + vOld + ",mulai=" + vMulai +
-          ",ok=" + vOk + "}};" +
-          "if task and task.spawn and task.wait and " +
-          vSet + " and " + vOk + " then " +
-          "task.spawn(function() task.wait(4);" +
-          "pcall(" + vSet + "," + vOld + ") end) end " +
-          "end";
-      }
-
-      function buatFakeCrash(namaState, skala, vStateArg) {
-        const vEnv    = namaBaru(namaState);
-        const vData   = namaBaru(namaState);
-        const vSet    = namaBaru(namaState);
-        const vOld    = namaBaru(namaState);
-        const vMulai  = namaBaru(namaState);
-        const vSisa   = namaBaru(namaState);
-        const vOk     = namaBaru(namaState);
-        const vErr    = namaBaru(namaState);
-        const vTmpOk  = namaBaru(namaState);
-        const vTmpErr = namaBaru(namaState);
-
-        const blokData =
-          vData + "=type(" + vStateArg +
-          ")==[[table]] and " + vStateArg + ".fake;" +
-          "if " + vData + " then " +
-          vSet + "=" + vData + ".set;" +
-          vOld + "=" + vData + ".old;" +
-          vMulai + "=" + vData + ".mulai;" +
-          vOk + "=" + vData + ".ok " +
-          "else " +
-          kodeWarn("fake crash data ga ada") + ";" +
-          vEnv + "=(getgenv and getgenv()) or _G;" +
-          vSet + "=setfpscap or set_fps_cap or " +
-          vEnv + "[ [[setfpscap]] ];" +
-          vOld + "=60;" +
-          vMulai + "=(tick and tick()) or os.clock();" +
-          vOk + "=false;" +
-          "if " + vSet + " then " +
-          vOk + "," + vErr + "=pcall(" +
-          vSet + ",0.5);" +
-          "if not " + vOk + " then " +
-          kodeWarnErr("fake crash set fps", vErr) +
-          " end else " +
-          kodeWarn("fake crash setfpscap ga ada") +
-          " end end";
-
-        const blokHitung =
-          vSisa + "=4-(((tick and tick()) or " +
-          "os.clock())-" + vMulai + ");" +
-          "if " + vSisa + "<0 then " +
-          kodeWarn("obf lewat 4 detik") + ";" +
-          vSisa + "=0 end";
-
-        const blokTunggu =
-          "if " + vSisa + ">0 then " +
-          "if task and task.wait then task.wait(" +
-          vSisa + ") " +
-          "elseif wait then wait(" + vSisa + ") " +
-          "else local " + vTmpOk + "=os.clock()+" +
-          vSisa + ";while os.clock()<" + vTmpOk +
-          " do end end end";
-
-        const blokRestore =
-          "if " + vSet + " and " + vOk +
-          " then local " + vTmpOk + "," + vTmpErr +
-          "=pcall(" + vSet + "," + vOld + ");" +
-          "if not " + vTmpOk + " then " +
-          kodeWarnErr("fake crash restore fps", vTmpErr) +
-          " end end;" +
-          "if type(" + vStateArg + ")==[[table]] " +
-          "then " + vStateArg + ".fake=nil end";
-
-        return "local " + [
-          vEnv, vData, vSet, vOld,
-          vMulai, vSisa, vOk, vErr
-        ].join(",") + ";" +
-          buatCFFStrong(
-            namaState,
-            [blokData, blokHitung, blokTunggu, blokRestore],
-            skala
-          );
       }
 
       function levelLongBracket(src, i) {
@@ -3777,9 +3726,6 @@
           "if " + vDecoy + " then pcall(" +
           vDecoy + ",{}) end"
         );
-        parts.push(buatFakeCrash(
-          namaState, src.length, vStateArg
-        ));
 
         for (let awal = 0; awal < pieces.length; awal += 30) {
           const grup = pieces.slice(awal, awal + 30);
@@ -3984,7 +3930,7 @@
         } else if (version === "v3") {
           setStatus(
             "version nya v3, exe only, anti bot, " +
-            "fake crash fps 0.5"
+            "rem VM"
           );
         } else {
           setStatus("version nya " + version);
