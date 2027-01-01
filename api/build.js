@@ -40,12 +40,23 @@ export async function POST(request) {
   const id = randomBytes(16).toString("hex");
   const pathname = "builds/" + id + ".txt";
 
-  await put(pathname, vm, {
-    access: "private",
-    addRandomSuffix: false,
-    allowOverwrite: false,
-    contentType: "text/plain"
-  });
+  try {
+    await put(pathname, vm, {
+      access: "private",
+      addRandomSuffix: false,
+      allowOverwrite: false,
+      contentType: "text/plain"
+    });
+  } catch (e) {
+    return Response.json(
+      {
+        error: String(
+          e && e.message ? e.message : e
+        ).slice(0, 160)
+      },
+      { status: 500, headers: cors }
+    );
+  }
 
   return Response.json(
     { id: id },
