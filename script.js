@@ -264,6 +264,146 @@ function buatCFF(namaState, vXor, blokList, skala) {
     vState + "=" + vFn + "() or 0 end";
 }
 
+function buatCFFOri(namaState, vXor, blokList, skala) {
+  const vState  = namaBaru(namaState);
+  const vJunk   = namaBaru(namaState);
+  const pakaiId = new Set();
+
+  function idBaru() {
+    let id = acak(0x10000, 0xfffff);
+
+    while (pakaiId.has(id)) {
+      id = acak(0x10000, 0xfffff);
+    }
+
+    pakaiId.add(id);
+    return id;
+  }
+
+  function transisi(id) {
+    if (!id) {
+      return "0";
+    }
+
+    const tambah = acak(1000, 9999);
+    const kali = acak(3, 17);
+
+    return "((" + xorAngka(vXor, id) + "+" +
+      tambah + ")*" + kali + "-" +
+      (tambah * kali) + ")/" + kali;
+  }
+
+  function kodeJunkOri() {
+    const nilai = [];
+    const vTmp = namaBaru(namaState);
+    const vSum = namaBaru(namaState);
+    const vI   = namaBaru(namaState);
+
+    for (let i = 0; i < 14; i++) {
+      nilai.push(acak(10, 999));
+    }
+
+    return "local " + vTmp + "={" +
+      nilai.join(",") + "};" +
+      "local " + vSum + "=0;" +
+      "table.sort(" + vTmp + ");" +
+      "for " + vI + "=1,#" + vTmp + " do " +
+      vSum + "=(" + vSum + "+" + vTmp + "[" +
+      vI + "]*" + vI + ")%997 end;" +
+      vJunk + "=(" + vJunk + "+" + vSum +
+      ")%997;" +
+      "if " + vSum + "==12345 then " +
+      vJunk + "=0 end";
+  }
+
+  const sequence = [];
+  const peta = [];
+
+  blokList.forEach(function (item, i) {
+    peta[i] = sequence.length;
+    sequence.push({
+      code: typeof item === "string" ? item : item.code,
+      ulang: typeof item === "string" ? null : item.ulang
+    });
+
+    if (i + 1 < blokList.length && (i + 1) % 2 === 0) {
+      sequence.push({
+        code: kodeJunkOri(),
+        ulang: null
+      });
+    }
+  });
+
+  const ids = sequence.map(function () {
+    return idBaru();
+  });
+  const fakeCount = 4 + Math.min(
+    8,
+    blokList.length + Math.floor((skala || 0) / 1024)
+  );
+  const idFake = [];
+
+  for (let i = 0; i < fakeCount; i++) {
+    idFake.push(idBaru());
+  }
+
+  const entries = [];
+
+  sequence.forEach(function (item, i) {
+    const nextId = i + 1 < ids.length ? ids[i + 1] : 0;
+    let next = transisi(nextId);
+
+    if (item.ulang) {
+      next = "(" + item.ulang.kondisi + " and " +
+        transisi(ids[peta[item.ulang.ke]]) +
+        " or " + next + ")";
+    }
+
+    entries.push({
+      id: ids[i],
+      code: item.code,
+      next: next
+    });
+  });
+
+  idFake.forEach(function (id, i) {
+    entries.push({
+      id: id,
+      code: kodeJunkOri(),
+      next: transisi(
+        idFake[(i + 1) % idFake.length]
+      )
+    });
+  });
+
+  for (let i = entries.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = entries[i];
+
+    entries[i] = entries[j];
+    entries[j] = tmp;
+  }
+
+  const cabang = entries.map(function (entry, i) {
+    const awal = i === 0 ? "if " : "elseif ";
+
+    return awal + vState + "==" + entry.id +
+      " then " +
+      "if (" + vJunk + "*" + vJunk + "+" +
+      vJunk + ")%2==1 then " +
+      vJunk + "=" + vJunk + "+1 end;" +
+      entry.code + ";" +
+      vState + "=" + entry.next + " ";
+  }).join("");
+
+  return "local " + vJunk + "=" +
+    xorAngka(vXor, acak(10, 999)) + ";" +
+    "local " + vState + "=" + transisi(ids[0]) +
+    ";" +
+    "while " + vState + "~=0 do " + cabang +
+    "else " + vState + "=0 end end";
+}
+
 function ubahNumberHex(code) {
   let hasil = "";
   let i = 0;
@@ -968,39 +1108,73 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
   const vVal  = namaBaru(namaState);
   const vLow  = namaBaru(namaState);
 
-  const blokDecode =
-    vClean + "=string.gsub(" + vDataProxy2 + ",[[']],[[]]);" +
-    "local " + vAcc + "=0;" +
-    "local " + vBits + "=0;" +
-    "for " + vPos + "=1,#" + vClean + ",2 do " +
+  const blokCleanInit =
+    vClean + "=string.gsub(" + vDataProxy2 +
+    ",[[']],[[]]);" +
+    vAcc + "=0;" +
+    vBits + "=0;" +
+    vPos + "=1;" +
+    vOutProxy2 + "={};" +
+    vText + "=[[]]";
+
+  const blokPair =
+    "if " + vPos + "<=#" + vClean + " then " +
     "local " + vA + "=" + vIndexProxy2 +
     "[string.find(" +
     vHurufClean + ",string.sub(" +
-    vClean + "," + vPos + "," + vPos + "),1,true)]-1;" +
+    vClean + "," + vPos + "," + vPos +
+    "),1,true)]-1;" +
     "if " + vPos + "+1<=#" + vClean + " then " +
     "local " + vB + "=" + vIndexProxy2 +
     "[string.find(" +
     vHurufClean + ",string.sub(" +
-    vClean + "," + vPos + "+1," + vPos + "+1),1,true)]-1;" +
-    "local " + vVal + "=" + vA + "+" + vB + "*91;" +
+    vClean + "," + vPos + "+1," + vPos +
+    "+1),1,true)]-1;" +
+    "local " + vVal + "=" + vA + "+" + vB +
+    "*91;" +
     "local " + vLow + "=" + vVal + "%8192;" +
-    vAcc + "=" + vAcc + "+" + vVal + "*(2^" + vBits + ");" +
+    vAcc + "=" + vAcc + "+" + vVal +
+    "*(2^" + vBits + ");" +
     "if " + vLow + ">88 then " +
     vBits + "=" + vBits + "+13 " +
     "else " + vBits + "=" + vBits + "+14 end;" +
     "while " + vBits + ">=8 do " +
-    vOutProxy2 + "[#" + vOutProxy2 + "+1]=string.char(" +
-    vAcc + "%256);" +
+    vOutProxy2 + "[#" + vOutProxy2 +
+    "+1]=string.char(" + vAcc + "%256);" +
     vAcc + "=math.floor(" + vAcc + "/256);" +
     vBits + "=" + vBits + "-8 end " +
     "else " +
-    vAcc + "=" + vAcc + "+" + vA + "*(2^" + vBits + ");" +
+    vAcc + "=" + vAcc + "+" + vA +
+    "*(2^" + vBits + ");" +
     vBits + "=" + vBits + "+7;" +
     "if " + vBits + ">=8 then " +
-    vOutProxy2 + "[#" + vOutProxy2 + "+1]=string.char(" +
-    vAcc + "%256) end end end;" +
+    vOutProxy2 + "[#" + vOutProxy2 +
+    "+1]=string.char(" + vAcc + "%256) end " +
+    "end;" +
+    vPos + "=" + vPos + "+2 end";
+
+  const blokReverse =
     vText + "=string.reverse(table.concat(" +
-    vOutProxy2 + "))";
+    vOutProxy2 + "));" +
+    "if #" + vText + "==0 and #" + vClean +
+    ">0 then " + vText + "=" + vText + " end";
+
+  const blokTranslate = buatCFFOri(
+    namaState,
+    vXor,
+    [
+      blokCleanInit,
+      {
+        code: blokPair,
+        ulang: {
+          kondisi: vPos + "<=#" + vClean,
+          ke: 1
+        }
+      },
+      blokReverse
+    ],
+    bytes.length
+  );
 
   const vGenEnv = namaBaru(namaState);
 
@@ -1058,9 +1232,11 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
     ].join(",")
   );
   parts.push(
-    "local " + [vEnv, vFn, vGen, vRun, vRet].join(",")
+    "local " + [
+      vEnv, vFn, vGen, vRun, vRet, vAcc, vBits
+    ].join(",")
   );
-  const blokList = [blokData, blokProxy];
+  const blokList = [];
   const tengahJunk = Math.ceil(grupJunk.length / 2);
 
   grupJunk.slice(0, tengahJunk).forEach(
@@ -1068,22 +1244,23 @@ function buatObfV1(src, pakaiJunk, exeOnly) {
       blokList.push(grup);
     }
   );
+  blokList.push(blokData);
+  blokList.push(blokProxy);
 
   if (exeOnly) {
     blokList.push(blokExe);
   }
 
-  blokList.push(blokDecode);
+  blokList.push(blokTranslate);
+  blokList.push(blokEnv);
+  blokList.push(blokLoad);
+  blokList.push(blokRun);
 
   grupJunk.slice(tengahJunk).forEach(
     function (grup) {
       blokList.push(grup);
     }
   );
-
-  blokList.push(blokEnv);
-  blokList.push(blokLoad);
-  blokList.push(blokRun);
   parts.push(buatCFF(
     namaState, vXor, blokList, bytes.length
   ));
@@ -1415,8 +1592,7 @@ function buatVM(src) {
   const vC    = namaBaru(namaState);
   const vByte = namaBaru(namaState);
 
-  const blokPc =
-    "while " + vPc + "~=0 do " +
+  const blokPcStep =
     "local " + vKode + "=" + vOp + "[" + vPc + "];" +
     "if " + vKode + "==" + opcode.init + " then " +
     vR + "[2]=" + vA + "[" + vPc + "];" +
@@ -1485,7 +1661,35 @@ function buatVM(src) {
     vPc + "=0 " +
     "elseif " + vKode + "==" + opcode.fail +
     " then " + vPc + "=0 " +
-    "else " + vPc + "=0 end end";
+    "else " + vPc + "=0 end";
+
+  const blokPcInit =
+    "if not " + vR + "[1] then " +
+    vR + "[1]=[[]] end;" +
+    "if not " + vR + "[2] then " +
+    vR + "[2]=5381 end";
+
+  const blokPcFinish =
+    vStream + "=(" + vStream + "*33+7)%256;" +
+    "if " + vRet + " then " +
+    vRet + "=" + vRet + " end";
+
+  const blokTranslateVM = buatCFFOri(
+    namaState,
+    vXor,
+    [
+      blokPcInit,
+      {
+        code: blokPcStep,
+        ulang: {
+          kondisi: vPc + "~=0",
+          ke: 1
+        }
+      },
+      blokPcFinish
+    ],
+    bytes.length
+  );
 
   const parts = [];
 
@@ -1516,9 +1720,7 @@ function buatVM(src) {
     );
   }
 
-  const blokListVM = [
-    blokArray, blokDecodeArray, blokSeed
-  ];
+  const blokListVM = [];
   const tengahJunkVM = Math.ceil(
     grupJunkVM.length / 2
   );
@@ -1528,13 +1730,17 @@ function buatVM(src) {
       blokListVM.push(grup);
     }
   );
+  blokListVM.push(blokArray);
+  blokListVM.push(blokDecodeArray);
+  blokListVM.push(blokSeed);
   blokListVM.push(blokCheck);
+  blokListVM.push(blokTranslateVM);
+
   grupJunkVM.slice(tengahJunkVM).forEach(
     function (grup) {
       blokListVM.push(grup);
     }
   );
-  blokListVM.push(blokPc);
   parts.push(buatCFF(
     namaState, vXor, blokListVM, bytes.length
   ));
@@ -1570,6 +1776,7 @@ function buatLoaderVM(buildId) {
   const vByte  = namaBaru(namaState);
   const vK     = namaBaru(namaState);
   const vChar  = namaBaru(namaState);
+  const vIter  = namaBaru(namaState);
   const vFn    = namaBaru(namaState);
   const vArgs  = namaBaru(namaState);
   const vRet   = namaBaru(namaState);
@@ -1608,7 +1815,7 @@ function buatLoaderVM(buildId) {
     "if not " + vRes + " then return 0 end"
   ].join(";");
 
-  const blokDecrypt = [
+  const blokParseKey = [
     vSeed + "=tonumber(string.match(" +
       vRes + ",[[^%d+]]))",
     vSplit + "=string.find(" +
@@ -1623,24 +1830,31 @@ function buatLoaderVM(buildId) {
       vKey + "[" + vI + "]=math.floor(" +
       vState + "/16777216)%256 end",
     vStream + "=(" +
-      vKey + "[1]*37+" + vKey + "[2])%256",
-    vOut + "={}",
-    vPos + "=0",
-    "for " + vData + " in string.gmatch(" +
-      "string.sub(" + vRes + "," + vSplit +
-      "+1),[[%d+]]) do " +
-      vPos + "=" + vPos + "+1;" +
-      "local " + vByte + "=tonumber(" + vData + ");" +
-      "local " + vK + "=" + vKey + "[(" +
-      vPos + "-1)%32+1];" +
-      "local " + vChar + "=(" +
-      vByte + "-" + vK + "-" + vPos + "*17-" +
-      vStream + ")%256;" +
-      vStream + "=(" + vStream + "*33+" +
-      vByte + "+" + vK + ")%256;" +
-      vOut + "[#" + vOut + "+1]=string.char(" +
-      vChar + ") end"
+      vKey + "[1]*37+" + vKey + "[2])%256"
   ].join(";");
+
+  const blokDecryptInit =
+    vOut + "={};" +
+    vPos + "=0;" +
+    vIter + "=string.gmatch(string.sub(" +
+    vRes + "," + vSplit + "+1),[[%d+]]);" +
+    vData + "=" + vIter + "()";
+
+  const blokByte =
+    "if " + vData + " then " +
+    vPos + "=" + vPos + "+1;" +
+    "local " + vByte + "=tonumber(" + vData +
+    ");" +
+    "local " + vK + "=" + vKey + "[(" +
+    vPos + "-1)%32+1];" +
+    "local " + vChar + "=(" +
+    vByte + "-" + vK + "-" + vPos + "*17-" +
+    vStream + ")%256;" +
+    vStream + "=(" + vStream + "*33+" +
+    vByte + "+" + vK + ")%256;" +
+    vOut + "[#" + vOut + "+1]=string.char(" +
+    vChar + ");" +
+    vData + "=" + vIter + "() end";
 
   const blokLoad = [
     vFn + "=(loadstring or load)(table.concat(" +
@@ -1653,6 +1867,23 @@ function buatLoaderVM(buildId) {
     "((table.unpack or unpack)(" +
     vArgs + ",1," + vArgs + ".n)))";
 
+  const blokTranslateLoader = buatCFFOri(
+    namaState,
+    vXor,
+    [
+      blokDecryptInit,
+      {
+        code: blokByte,
+        ulang: {
+          kondisi: vData + "~=nil",
+          ke: 1
+        }
+      },
+      blokLoad
+    ],
+    512
+  );
+
   const parts = [];
 
   parts.push(xor.code);
@@ -1664,7 +1895,9 @@ function buatLoaderVM(buildId) {
     ].join(",")
   );
   parts.push(
-    "local " + [vOut, vPos, vFn, vRet].join(",")
+    "local " + [
+      vOut, vPos, vFn, vRet, vData, vIter
+    ].join(",")
   );
   const junkListLoader = buatJunkFuse(
     namaState, vXor, 15, 512
@@ -1681,11 +1914,7 @@ function buatLoaderVM(buildId) {
     );
   }
 
-  const blokListLoader = [
-    blokFetchGame,
-    blokFetchRequest,
-    blokFetchHttp
-  ];
+  const blokListLoader = [];
   const tengahJunkLoader = Math.ceil(
     grupJunkLoader.length / 2
   );
@@ -1695,14 +1924,18 @@ function buatLoaderVM(buildId) {
       blokListLoader.push(grup);
     }
   );
-  blokListLoader.push(blokDecrypt);
+  blokListLoader.push(blokFetchGame);
+  blokListLoader.push(blokFetchRequest);
+  blokListLoader.push(blokFetchHttp);
+  blokListLoader.push(blokParseKey);
+  blokListLoader.push(blokTranslateLoader);
+  blokListLoader.push(blokRun);
+
   grupJunkLoader.slice(tengahJunkLoader).forEach(
     function (grup) {
       blokListLoader.push(grup);
     }
   );
-  blokListLoader.push(blokLoad);
-  blokListLoader.push(blokRun);
   parts.push(buatCFF(
     namaState, vXor, blokListLoader, 512
   ));
@@ -1755,6 +1988,14 @@ async function buatObfV2(src, pakaiJunk, exeOnly) {
   const loader = buatLoaderVM(data.id);
 
   return buatObfV1(loader, pakaiJunk, exeOnly);
+}
+
+async function buatObfV3(src, pakaiJunk, exeOnly) {
+  const v1Code = buatObfV1(src, pakaiJunk, false);
+
+  return await buatObfV2(
+    v1Code, pakaiJunk, exeOnly
+  );
 }
 
 function setStatus(t) {
@@ -1849,6 +2090,11 @@ function pilihVersion(item) {
       "version nya v2, VM nya di server, " +
       "key nya sekali pakai"
     );
+  } else if (version === "v3") {
+    setStatus(
+      "version nya v3, v1 nya di dalam VM v2, " +
+      "key nya sekali pakai"
+    );
   } else {
     setStatus("version nya " + version);
   }
@@ -1879,12 +2125,18 @@ document.getElementById("buat").addEventListener(
           junk.checked,
           exe.checked
         );
+      } else if (version === "v3") {
+        code = await buatObfV3(
+          input.value,
+          junk.checked,
+          exe.checked
+        );
       }
     } catch (e) {
       output.value = "";
       pilihTab("input");
 
-      if (version === "v2") {
+      if (version === "v2" || version === "v3") {
         setStatus(
           "server key nya ga bisa dihubungi, " +
           e.message + ", output ga di taro"
@@ -1904,7 +2156,7 @@ document.getElementById("buat").addEventListener(
     output.value = code;
     pilihTab("output");
 
-    if (version === "v2") {
+    if (version === "v2" || version === "v3") {
       setStatus(
         "udah jadi, key nya sekali pakai, klik Copy"
       );
