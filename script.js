@@ -1990,8 +1990,276 @@ async function buatObfV2(src, pakaiJunk, exeOnly) {
   return buatObfV1(loader, pakaiJunk, exeOnly);
 }
 
+function buatCFFStrong(namaState, blokList, skala) {
+  const vStateA = namaBaru(namaState);
+  const vStateB = namaBaru(namaState);
+  const vJunk   = namaBaru(namaState);
+  const pakaiId = new Set();
+
+  function idBaru() {
+    let id = acak(0x10000, 0xfffff);
+
+    while (pakaiId.has(id)) {
+      id = acak(0x10000, 0xfffff);
+    }
+
+    pakaiId.add(id);
+    return id;
+  }
+
+  function transisi(id) {
+    if (!id) {
+      return "0";
+    }
+
+    const tambah = acak(1000, 9999);
+    const kali = acak(3, 17);
+
+    return "((" + id + "+" + tambah + ")*" +
+      kali + "-" + (tambah * kali) + ")/" + kali;
+  }
+
+  function kodeJunkStrong() {
+    const vTmp = namaBaru(namaState);
+    const vSum = namaBaru(namaState);
+    const vI   = namaBaru(namaState);
+
+    return "local " + vTmp + "=string.reverse(" +
+      luaLong(teksAcak(24)) + ");" +
+      "local " + vSum + "=0;" +
+      "for " + vI + "=1,#" + vTmp + " do " +
+      vSum + "=(" + vSum + "*33+string.byte(" +
+      vTmp + "," + vI + "))%997 end;" +
+      vJunk + "=(" + vJunk + "+" + vSum +
+      ")%997;" +
+      "if " + vSum + "==12345 then " +
+      vJunk + "=0 end";
+  }
+
+  const sequence = [];
+
+  blokList.forEach(function (blok, i) {
+    sequence.push(blok);
+
+    if (i + 1 < blokList.length) {
+      sequence.push(kodeJunkStrong());
+    }
+  });
+
+  const idsA = sequence.map(function () {
+    return idBaru();
+  });
+  const idsB = sequence.map(function () {
+    return idBaru();
+  });
+  const fakeCount = 6 + Math.min(
+    10,
+    blokList.length + Math.floor((skala || 0) / 1024)
+  );
+  const fakeA = [];
+  const fakeB = [];
+
+  for (let i = 0; i < fakeCount; i++) {
+    fakeA.push(idBaru());
+    fakeB.push(idBaru());
+  }
+
+  const entries = [];
+
+  sequence.forEach(function (blok, i) {
+    entries.push({
+      idA: idsA[i],
+      idB: idsB[i],
+      code: blok,
+      nextA: i + 1 < idsA.length ? idsA[i + 1] : 0,
+      nextB: i + 1 < idsB.length ? idsB[i + 1] : 0
+    });
+  });
+
+  fakeA.forEach(function (idA, i) {
+    entries.push({
+      idA: idA,
+      idB: fakeB[i],
+      code: kodeJunkStrong(),
+      nextA: fakeA[(i + 1) % fakeA.length],
+      nextB: fakeB[(i + 1) % fakeB.length]
+    });
+  });
+
+  for (let i = entries.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = entries[i];
+
+    entries[i] = entries[j];
+    entries[j] = tmp;
+  }
+
+  const cabang = entries.map(function (entry, i) {
+    const awal = i === 0 ? "if " : "elseif ";
+
+    return awal + vStateA + "==" + entry.idA +
+      " and " + vStateB + "==" + entry.idB +
+      " then " +
+      "if (" + vJunk + "*" + vJunk + "+" +
+      vJunk + ")%2==1 then " +
+      vJunk + "=" + vJunk + "+1 end;" +
+      entry.code + ";" +
+      vJunk + "=(" + vJunk + "*33+" +
+      entry.idA + ")%997;" +
+      vStateA + "=" + transisi(entry.nextA) + ";" +
+      vStateB + "=" + transisi(entry.nextB) + " ";
+  }).join("");
+
+  return "local " + vJunk + "=" + acak(10, 999) +
+    ";" +
+    "local " + vStateA + "=" + transisi(idsA[0]) +
+    ";" +
+    "local " + vStateB + "=" + transisi(idsB[0]) +
+    ";" +
+    "while " + vStateA + "~=0 and " +
+    vStateB + "~=0 do " + cabang +
+    "else " + vStateA + "=0;" +
+    vStateB + "=0 end end";
+}
+
+function buatFakeCrash(namaState, skala) {
+  const vJudul = namaBaru(namaState);
+  const vPesan = namaBaru(namaState);
+  const vOk    = namaBaru(namaState);
+  const vKode  = namaBaru(namaState);
+  const vGui   = namaBaru(namaState);
+
+  const blokJudul =
+    vJudul + "=[[LuauShield Crash]];" +
+    vPesan + "=[[fake crash, obf bekerja]];" +
+    vKode + "=0";
+
+  const blokNotif =
+    vOk + "=false;" +
+    "if game then " +
+    vOk + "=pcall(function() " +
+    "local " + vGui +
+    "=game:GetService([[StarterGui]]);" +
+    vGui + ":SetCore([[SendNotification]]," +
+    "{Title=" + vJudul + ",Text=" + vPesan +
+    ",Duration=3}) end) end";
+
+  const blokPrint =
+    "if not " + vOk + " then print(" +
+    vJudul + "..[[ - ]].." + vPesan + ") end;" +
+    "if warn then warn(" + vPesan + ") end";
+
+  const blokKode =
+    vKode + "=(" + vKode + "*33+#" + vPesan +
+    ")%997;" +
+    "if " + vKode + "==12345 then error(" +
+    vPesan + ") end";
+
+  return "local " + [
+    vJudul, vPesan, vOk, vKode
+  ].join(",") + ";" +
+    buatCFFStrong(
+      namaState,
+      [blokJudul, blokNotif, blokPrint, blokKode],
+      skala
+    );
+}
+
+function buatLineSplit(src) {
+  const lines = src.split(/\r\n|\r|\n/);
+  const namaState = {
+    n: 0,
+    pakai: new Set()
+  };
+  const vGabung = namaBaru(namaState);
+  const parts = [];
+
+  if (lines.length <= 40) {
+    const vars = lines.map(function () {
+      return namaBaru(namaState);
+    });
+    const vSep = namaBaru(namaState);
+    const vFn = namaBaru(namaState);
+
+    vars.forEach(function (v, i) {
+      parts.push(
+        "local " + v + "=" + luaLong(lines[i])
+      );
+    });
+    parts.push(
+      "local " + vSep + "=string.char(10)"
+    );
+    parts.push(
+      "local " + vGabung + "=" +
+      vars.join(".." + vSep + "..")
+    );
+    parts.push(
+      "local " + vFn + "=(loadstring or load)(" +
+      vGabung + ")"
+    );
+    parts.push(
+      "if not " + vFn + " then return nil end"
+    );
+    parts.push(buatFakeCrash(namaState, src.length));
+    parts.push("return " + vFn + "(...)");
+
+    return parts.join(";");
+  }
+
+  const vSep = namaBaru(namaState);
+  const vFn = namaBaru(namaState);
+
+  parts.push("local " + vSep + "=string.char(10)");
+  parts.push("local " + vGabung + "=[[]]");
+
+  for (let awal = 0; awal < lines.length; awal += 40) {
+    const grup = lines.slice(awal, awal + 40);
+    const grupState = {
+      n: 0,
+      pakai: new Set([vGabung, vSep, vFn])
+    };
+    const vars = grup.map(function () {
+      return namaBaru(grupState);
+    });
+    const isi = [];
+
+    vars.forEach(function (v, i) {
+      isi.push(
+        "local " + v + "=" + luaLong(grup[i])
+      );
+    });
+
+    const gabungGrup = vars.join(
+      ".." + vSep + ".."
+    );
+
+    isi.push(
+      vGabung + "=" + vGabung + ".." +
+      (awal === 0 ?
+        gabungGrup :
+        vSep + ".." + gabungGrup)
+    );
+    parts.push("do " + isi.join(";") + " end");
+  }
+
+  parts.push(
+    "local " + vFn + "=(loadstring or load)(" +
+    vGabung + ")"
+  );
+  parts.push(
+    "if not " + vFn + " then return nil end"
+  );
+  parts.push(buatFakeCrash(namaState, src.length));
+  parts.push("return " + vFn + "(...)");
+
+  return parts.join(";");
+}
+
 async function buatObfV3(src, pakaiJunk, exeOnly) {
-  const v1Code = buatObfV1(src, pakaiJunk, false);
+  const lineCode = buatLineSplit(src);
+  const v1Code = buatObfV1(
+    lineCode, pakaiJunk, false
+  );
   const code = await buatObfV2(
     v1Code, pakaiJunk, exeOnly
   );
@@ -2096,8 +2364,8 @@ function pilihVersion(item) {
     );
   } else if (version === "v3") {
     setStatus(
-      "version nya v3, v1 nya di dalam VM v2, " +
-      "key nya sekali pakai"
+      "version nya v3, line dipisah digabung, " +
+      "fake crash nya aktif"
     );
   } else {
     setStatus("version nya " + version);
