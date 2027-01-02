@@ -83,7 +83,7 @@ async function readBlob(pathname) {
 async function burnBuild(id, partCount) {
   const paths = ["builds/" + id + "/meta.json"];
 
-  for (let i = 1; i <= (partCount || 12); i++) {
+  for (let i = 1; i <= (partCount || 128); i++) {
     paths.push(
       "builds/" + id + "/part-" + i + ".txt"
     );
@@ -105,7 +105,7 @@ async function burnSession(id, run, partCount) {
     await del(sessionPath(id, run));
   } catch {}
 
-  for (let i = 1; i <= (partCount || 12); i++) {
+  for (let i = 1; i <= (partCount || 128); i++) {
     try {
       await del("claims/" + run + "-" + i + ".txt");
     } catch {}
@@ -156,7 +156,7 @@ async function handle(params) {
     !/^[a-f0-9]{32}$/.test(id) ||
     !Number.isInteger(step) ||
     step < 0 ||
-    step > 12 ||
+    step > 128 ||
     !/^[0-9]{1,10}$/.test(vkey)
   ) {
     return gone();
