@@ -3610,7 +3610,7 @@ function lsProof(secret, pesan) {
 }
 
 function buatCryptoLua() {
-  return "-- LuauShield crypto runtime for v5\n-- ChaCha20 + HMAC-SHA256, base91 transport.\n-- Secret is 32 raw bytes, nonce is 12 raw bytes, tag is 32 raw bytes.\n\nlocal M = {}\n\nlocal band, bor, bxor, bnot, rotr, rotl, shr\n\nif bit32 then\n  band = bit32.band\n  bor = bit32.bor\n  bnot = bit32.bnot\n  rotr = bit32.rrotate\n  rotl = bit32.lrotate\n  shr = bit32.rshift\n  bxor = function(a, b)\n    return bor(a, b) - band(a, b)\n  end\nelse\n  band = function(a, b)\n    local out = 0\n    local bit = 1\n    for _ = 1, 32 do\n      local ab = a % 2\n      local bb = b % 2\n      if ab == 1 and bb == 1 then\n        out = out + bit\n      end\n      a = math.floor(a / 2)\n      b = math.floor(b / 2)\n      bit = bit * 2\n    end\n    return out\n  end\n  bor = function(a, b)\n    return a + b - band(a, b)\n  end\n  bxor = function(a, b)\n    return bor(a, b) - band(a, b)\n  end\n  bnot = function(a)\n    return 4294967295 - a\n  end\n  rotr = function(a, n)\n    return math.floor(a / (2 ^ n)) + (a % (2 ^ n)) * (2 ^ (32 - n))\n  end\n  rotl = function(a, n)\n    return ((a * (2 ^ n)) % 4294967296) + math.floor(a / (2 ^ (32 - n)))\n  end\n  shr = function(a, n)\n    return math.floor(a / (2 ^ n))\n  end\nend\n\nlocal function tambah32(...)\n  local s = 0\n  for i = 1, select(\"#\", ...) do\n    s = (s + select(i, ...)) % 4294967296\n  end\n  return s\nend\n\nlocal SHA_K = {\n  1116352408,1899447441,3049323471,3921009573,961987163,1508970993,\n  2453635748,2870763221,3624381080,310598401,607225278,1426881987,\n  1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,\n  264347078,604807628,770255983,1249150122,1555081692,1996064986,\n  2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,\n  113926993,338241895,666307205,773529912,1294757372,1396182291,\n  1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,\n  3259730800,3345764771,3516065817,3600352804,4094571909,275423344,\n  430227734,506948616,659060556,883997877,958139571,1322822218,\n  1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,\n  2428436474,2756734187,3204031479,3329325298\n}\n\nfunction M.sha256(pesan)\n  local h = {\n    1779033703,3144134277,1013904242,2773480762,\n    1359893119,2600822924,528734635,1541459225\n  }\n  local panjang = #pesan\n  local bitHi = math.floor(panjang / 536870912)\n  local bitLo = (panjang * 8) % 4294967296\n  local msg = pesan .. string.char(128)\n  while (#msg % 64) ~= 56 do\n    msg = msg .. string.char(0)\n  end\n  msg = msg .. string.char(\n    math.floor(bitHi / 16777216) % 256,\n    math.floor(bitHi / 65536) % 256,\n    math.floor(bitHi / 256) % 256,\n    bitHi % 256,\n    math.floor(bitLo / 16777216) % 256,\n    math.floor(bitLo / 65536) % 256,\n    math.floor(bitLo / 256) % 256,\n    bitLo % 256\n  )\n  local w = {}\n  for blok = 1, #msg, 64 do\n    for i = 0, 15 do\n      local j = blok + i * 4\n      w[i + 1] = string.byte(msg, j) * 16777216\n        + string.byte(msg, j + 1) * 65536\n        + string.byte(msg, j + 2) * 256\n        + string.byte(msg, j + 3)\n    end\n    for i = 17, 64 do\n      local x = w[i - 15]\n      local y = w[i - 2]\n      local s0 = bxor(bxor(rotr(x, 7), rotr(x, 18)), shr(x, 3))\n      local s1 = bxor(bxor(rotr(y, 17), rotr(y, 19)), shr(y, 10))\n      w[i] = tambah32(w[i - 16], s0, w[i - 7], s1)\n    end\n    local a,b,c,d,e,f,g,hh = h[1],h[2],h[3],h[4],h[5],h[6],h[7],h[8]\n    for i = 1, 64 do\n      local s1 = bxor(bxor(rotr(e, 6), rotr(e, 11)), rotr(e, 25))\n      local ch = bxor(band(e, f), band(bnot(e), g))\n      local t1 = tambah32(hh, s1, ch, SHA_K[i], w[i])\n      local s0 = bxor(bxor(rotr(a, 2), rotr(a, 13)), rotr(a, 22))\n      local maj = bxor(bxor(band(a, b), band(a, c)), band(b, c))\n      local t2 = tambah32(s0, maj)\n      hh = g; g = f; f = e; e = tambah32(d, t1)\n      d = c; c = b; b = a; a = tambah32(t1, t2)\n    end\n    h[1]=tambah32(h[1],a); h[2]=tambah32(h[2],b)\n    h[3]=tambah32(h[3],c); h[4]=tambah32(h[4],d)\n    h[5]=tambah32(h[5],e); h[6]=tambah32(h[6],f)\n    h[7]=tambah32(h[7],g); h[8]=tambah32(h[8],hh)\n  end\n  local out = {}\n  for i = 1, 8 do\n    local x = h[i]\n    out[#out + 1] = string.char(\n      math.floor(x / 16777216) % 256,\n      math.floor(x / 65536) % 256,\n      math.floor(x / 256) % 256,\n      x % 256\n    )\n  end\n  return table.concat(out)\nend\n\nfunction M.hmac(key, pesan)\n  if #key > 64 then\n    key = M.sha256(key)\n  end\n  if #key < 64 then\n    key = key .. string.rep(string.char(0), 64 - #key)\n  end\n  local ipad = {}\n  local opad = {}\n  for i = 1, 64 do\n    local b = string.byte(key, i)\n    ipad[i] = string.char(bxor(b, 54))\n    opad[i] = string.char(bxor(b, 92))\n  end\n  return M.sha256(\n    table.concat(opad) .. M.sha256(table.concat(ipad) .. pesan)\n  )\nend\n\nlocal function kataLE(s, i)\n  return string.byte(s, i)\n    + string.byte(s, i + 1) * 256\n    + string.byte(s, i + 2) * 65536\n    + string.byte(s, i + 3) * 16777216\nend\n\nfunction M.chacha20(key, nonce, counter, data)\n  if #key ~= 32 or #nonce ~= 12 then\n    return nil\n  end\n  local constan = \"expand 32-byte k\"\n  local awal = {}\n  for i = 0, 3 do awal[i + 1] = kataLE(constan, i * 4 + 1) end\n  for i = 0, 7 do awal[i + 5] = kataLE(key, i * 4 + 1) end\n  awal[13] = counter % 4294967296\n  for i = 0, 2 do awal[i + 14] = kataLE(nonce, i * 4 + 1) end\n  local out = {}\n  local pos = 1\n  local ctr = awal[13]\n  while pos <= #data do\n    local st = {}\n    for i = 1, 16 do st[i] = awal[i] end\n    st[13] = ctr\n    local function qr(a, b, c, d)\n      st[a] = tambah32(st[a], st[b]); st[d] = rotl(bxor(st[d], st[a]), 16)\n      st[c] = tambah32(st[c], st[d]); st[b] = rotl(bxor(st[b], st[c]), 12)\n      st[a] = tambah32(st[a], st[b]); st[d] = rotl(bxor(st[d], st[a]), 8)\n      st[c] = tambah32(st[c], st[d]); st[b] = rotl(bxor(st[b], st[c]), 7)\n    end\n    for _ = 1, 10 do\n      qr(1,5,9,13); qr(2,6,10,14); qr(3,7,11,15); qr(4,8,12,16)\n      qr(1,6,11,16); qr(2,7,12,13); qr(3,8,9,14); qr(4,5,10,15)\n    end\n    for i = 1, 16 do\n      local awalKata = (i == 13) and ctr or awal[i]\n      local v = tambah32(st[i], awalKata)\n      for j = 0, 3 do\n        if pos > #data then break end\n        local ks = math.floor(v / (256 ^ j)) % 256\n        out[#out + 1] = string.char(bxor(string.byte(data, pos), ks))\n        pos = pos + 1\n      end\n    end\n    ctr = (ctr + 1) % 4294967296\n  end\n  return table.concat(out)\nend\n\nlocal ALPHABET91 =\n  \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\" ..\n  \"0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\\\"\"\n\nlocal PETA91 = {}\nfor i = 1, #ALPHABET91 do\n  PETA91[string.byte(ALPHABET91, i)] = i - 1\nend\n\nfunction M.base91Encode(data)\n  local out = {}\n  local b = 0\n  local n = 0\n  for i = 1, #data do\n    b = b + string.byte(data, i) * (2 ^ n)\n    n = n + 8\n    if n > 13 then\n      local v = b % 8192\n      if v > 88 then\n        b = math.floor(b / 8192)\n        n = n - 13\n      else\n        v = b % 16384\n        b = math.floor(b / 16384)\n        n = n - 14\n      end\n      out[#out + 1] = string.sub(ALPHABET91, (v % 91) + 1, (v % 91) + 1)\n      local q = math.floor(v / 91)\n      out[#out + 1] = string.sub(ALPHABET91, q + 1, q + 1)\n    end\n  end\n  if n > 0 then\n    local r = b % 91\n    out[#out + 1] = string.sub(ALPHABET91, r + 1, r + 1)\n    if n > 7 or b > 90 then\n      local q = math.floor(b / 91)\n      out[#out + 1] = string.sub(ALPHABET91, q + 1, q + 1)\n    end\n  end\n  return table.concat(out)\nend\n\nfunction M.base91Decode(teks)\n  local out = {}\n  local b = 0\n  local n = 0\n  local v = -1\n  for i = 1, #teks do\n    local c = PETA91[string.byte(teks, i)]\n    if c == nil then\n      return nil\n    end\n    if v < 0 then\n      v = c\n    else\n      v = v + c * 91\n      b = b + v * (2 ^ n)\n      if (v % 8192) > 88 then\n        n = n + 13\n      else\n        n = n + 14\n      end\n      while n >= 8 do\n        out[#out + 1] = string.char(b % 256)\n        b = math.floor(b / 256)\n        n = n - 8\n      end\n      v = -1\n    end\n  end\n  if v >= 0 then\n    out[#out + 1] = string.char((b + v * (2 ^ n)) % 256)\n  end\n  return table.concat(out)\nend\n\nlocal function turunKunci(secret, label)\n  local dasar = label .. string.char(0) .. secret\n  return M.sha256(\"enc\" .. string.char(0) .. dasar),\n         M.sha256(\"mac\" .. string.char(0) .. dasar)\nend\n\nfunction M.buka(secret, label, nonce91, cipher91, tag91)\n  if type(secret) ~= \"string\" or #secret ~= 32 then\n    return nil\n  end\n  local nonce = M.base91Decode(nonce91)\n  local cipher = M.base91Decode(cipher91)\n  local tag = M.base91Decode(tag91)\n  if not nonce or #nonce ~= 12 then return nil end\n  if not cipher or not tag or #tag ~= 32 then return nil end\n  local encKey, macKey = turunKunci(secret, label)\n  local tagHitung = M.hmac(macKey, label .. string.char(0) .. nonce .. cipher)\n  local beda = 0\n  for i = 1, 32 do\n    beda = bor(beda, bxor(string.byte(tag, i), string.byte(tagHitung, i)))\n  end\n  if beda ~= 0 then\n    return nil\n  end\n  return M.chacha20(encKey, nonce, 0, cipher)\nend\n\nfunction M.proof(secret, pesan)\n  local key = M.sha256(\"proof\" .. string.char(0) .. secret)\n  local mac = M.hmac(key, pesan)\n  local bagian = {}\n  for i = 1, 16 do\n    bagian[i] = tostring(string.byte(mac, i))\n  end\n  return table.concat(bagian, \".\")\nend\n\nreturn M\n";
+  return "local M={}local aq,bq,cq,dq,eq,fq,gq if bit32 then aq=bit32.band bq=bit32.bor dq=bit32.bnot eq=bit32.rrotate fq=bit32.lrotate gq=bit32.rshift cq=function(a,b)return bq(a,b)-aq(a,b)end else aq=function(a,b)local aax=0 local bit=1 for _=1,32 do local ab=a%2 local bb=b%2 if ab==1 and bb==1 then aax=aax+bit end a=math.floor(a/2)b=math.floor(b/2)bit=bit*2 end return aax end bq=function(a,b)return a+b-aq(a,b)end cq=function(a,b)return bq(a,b)-aq(a,b)end dq=function(a)return 4294967295-a end eq=function(a,n)return math.floor(a/(2^n))+(a%(2^n))*(2^(32-n))end fq=function(a,n)return((a*(2^n))%4294967296)+math.floor(a/(2^(32-n)))end gq=function(a,n)return math.floor(a/(2^n))end end local function hq(...)local s=0 for i=1,select(\"#\",...)do s=(s+select(i,...))%4294967296 end return s end local iq={1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298}M[1]=function(jq)local h={1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225}local kq=#jq local lq=math.floor(kq/536870912)local mq=(kq*8)%4294967296 local nq=jq..string.char(128)while(#nq%64)~=56 do nq=nq..string.char(0)end nq=nq..string.char(math.floor(lq/16777216)%256,math.floor(lq/65536)%256,math.floor(lq/256)%256,lq%256,math.floor(mq/16777216)%256,math.floor(mq/65536)%256,math.floor(mq/256)%256,mq%256)local w={}for oq=1,#nq,64 do for i=0,15 do local j=oq+i*4 w[i+1]=string.byte(nq,j)*16777216+string.byte(nq,j+1)*65536+string.byte(nq,j+2)*256+string.byte(nq,j+3)end for i=17,64 do local x=w[i-15]local y=w[i-2]local s0=cq(cq(eq(x,7),eq(x,18)),gq(x,3))local s1=cq(cq(eq(y,17),eq(y,19)),gq(y,10))w[i]=hq(w[i-16],s0,w[i-7],s1)end local a,b,c,d,e,f,g,pq=h[1],h[2],h[3],h[4],h[5],h[6],h[7],h[8]for i=1,64 do local s1=cq(cq(eq(e,6),eq(e,11)),eq(e,25))local ch=cq(aq(e,f),aq(dq(e),g))local t1=hq(pq,s1,ch,iq[i],w[i])local s0=cq(cq(eq(a,2),eq(a,13)),eq(a,22))local maj=cq(cq(aq(a,b),aq(a,c)),aq(b,c))local t2=hq(s0,maj)pq=g;g=f;f=e;e=hq(d,t1)d=c;c=b;b=a;a=hq(t1,t2)end h[1]=hq(h[1],a);h[2]=hq(h[2],b)h[3]=hq(h[3],c);h[4]=hq(h[4],d)h[5]=hq(h[5],e);h[6]=hq(h[6],f)h[7]=hq(h[7],g);h[8]=hq(h[8],pq)end local aax={}for i=1,8 do local x=h[i]aax[#aax+1]=string.char(math.floor(x/16777216)%256,math.floor(x/65536)%256,math.floor(x/256)%256,x%256)end return table.concat(aax)end M[5]=function(aar,jq)if#aar>64 then aar=M[1](aar)end if#aar<64 then aar=aar..string.rep(string.char(0),64-#aar)end local qq={}local rq={}for i=1,64 do local b=string.byte(aar,i)qq[i]=string.char(cq(b,54))rq[i]=string.char(cq(b,92))end return M[1](table.concat(rq)..M[1](table.concat(qq)..jq))end local function sq(s,i)return string.byte(s,i)+string.byte(s,i+1)*256+string.byte(s,i+2)*65536+string.byte(s,i+3)*16777216 end M[6]=function(aar,aak,aat,aas)if#aar ~=32 or#aak ~=12 then return nil end local tq=\"expand 32-byte k\" local uq={}for i=0,3 do uq[i+1]=sq(tq,i*4+1)end for i=0,7 do uq[i+5]=sq(aar,i*4+1)end uq[13]=aat%4294967296 for i=0,2 do uq[i+14]=sq(aak,i*4+1)end local aax={}local aaw=1 local vq=uq[13]while aaw<=#aas do local wq={}for i=1,16 do wq[i]=uq[i]end wq[13]=vq local function xq(a,b,c,d)wq[a]=hq(wq[a],wq[b]);wq[d]=fq(cq(wq[d],wq[a]),16)wq[c]=hq(wq[c],wq[d]);wq[b]=fq(cq(wq[b],wq[c]),12)wq[a]=hq(wq[a],wq[b]);wq[d]=fq(cq(wq[d],wq[a]),8)wq[c]=hq(wq[c],wq[d]);wq[b]=fq(cq(wq[b],wq[c]),7)end for _=1,10 do xq(1,5,9,13);xq(2,6,10,14);xq(3,7,11,15);xq(4,8,12,16)xq(1,6,11,16);xq(2,7,12,13);xq(3,8,9,14);xq(4,5,10,15)end for i=1,16 do local yq=(i==13)and vq or uq[i]local v=hq(wq[i],yq)for j=0,3 do if aaw>#aas then break end local zq=math.floor(v/(256^j))%256 aax[#aax+1]=string.char(cq(string.byte(aas,aaw),zq))aaw=aaw+1 end end vq=(vq+1)%4294967296 end return table.concat(aax)end local aaa=\"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\"..\"0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\\\"\" local aab={}for i=1,#aaa do aab[string.byte(aaa,i)]=i-1 end M[3]=function(aas)local aax={}local b=0 local n=0 for i=1,#aas do b=b+string.byte(aas,i)*(2^n)n=n+8 if n>13 then local v=b%8192 if v>88 then b=math.floor(b/8192)n=n-13 else v=b%16384 b=math.floor(b/16384)n=n-14 end aax[#aax+1]=string.sub(aaa,(v%91)+1,(v%91)+1)local q=math.floor(v/91)aax[#aax+1]=string.sub(aaa,q+1,q+1)end end if n>0 then local r=b%91 aax[#aax+1]=string.sub(aaa,r+1,r+1)if n>7 or b>90 then local q=math.floor(b/91)aax[#aax+1]=string.sub(aaa,q+1,q+1)end end return table.concat(aax)end M[4]=function(aac)local aax={}local b=0 local n=0 local v=-1 for i=1,#aac do local c=aab[string.byte(aac,i)]if c==nil then return nil end if v<0 then v=c else v=v+c*91 b=b+v*(2^n)if(v%8192)>88 then n=n+13 else n=n+14 end while n>=8 do aax[#aax+1]=string.char(b%256)b=math.floor(b/256)n=n-8 end v=-1 end end if v>=0 then aax[#aax+1]=string.char((b+v*(2^n))%256)end return table.concat(aax)end local function aad(aaf,aag)local aae=aag..string.char(0)..aaf return M[1](\"enc\"..string.char(0)..aae),M[1](\"mac\"..string.char(0)..aae)end M[2]=function(aaf,aag,aah,aai,aaj)if type(aaf)~=\"string\" or#aaf ~=32 then return nil end local aak=M[4](aah)local aal=M[4](aai)local aam=M[4](aaj)if not aak or#aak ~=12 then return nil end if not aal or not aam or#aam ~=32 then return nil end local aan,aao=aad(aaf,aag)local aap=M[5](aao,aag..string.char(0)..aak..aal)local aaq=0 for i=1,32 do aaq=bq(aaq,cq(string.byte(aam,i),string.byte(aap,i)))end if aaq ~=0 then return nil end return M[6](aan,aak,0,aal)end M[7]=function(aaf,jq)local aar=M[1](\"proof\"..string.char(0)..aaf)local aau=M[5](aar,jq)local aav={}for i=1,16 do aav[i]=tostring(string.byte(aau,i))end return table.concat(aav,\".\")end return M";
 }
 
 function buatObfV1(src, pakaiJunk, stateArg, opsi) {
@@ -3634,108 +3634,461 @@ function buatObfV1(src, pakaiJunk, stateArg, opsi) {
   const bytesSiap = pakaiCompress ?
     compressLZ(Array.from(bytes)) :
     Array.from(bytes);
-  const secret = lsRandomBytes(32);
-  const label = "ls-v1";
-  const paket = lsSegel(secret, label, bytesSiap);
-  const cek = lsBuka(secret, label, paket);
+  const pakaiSegel = !(opsi && opsi.segel === false);
+  const secretV1 = pakaiSegel ? lsRandomBytes(32) : null;
+  const labelV1 = pakaiSegel ? teksAcak(12) : "";
+  const paketV1 = pakaiSegel ?
+    lsSegel(secretV1, labelV1, bytesSiap) : null;
 
-  if (!cek || cek.length !== bytesSiap.length ||
-      cek.some(function (b, i) { return b !== bytesSiap[i]; })) {
-    throw new Error("obfuscation test failed");
+  if (pakaiSegel) {
+    const cekV1 = lsBuka(secretV1, labelV1, paketV1);
+
+    if (!cekV1 || cekV1.length !== bytesSiap.length ||
+        cekV1.some(function (b, i) {
+          return b !== bytesSiap[i];
+        })) {
+      throw new Error("obfuscation test failed");
+    }
   }
 
-  function potong(teks) {
-    const bagian = [];
-
-    for (let i = 0; i < teks.length; i += 48) {
-      bagian.push(luaLong(teks.slice(i, i + 48)));
-    }
-
-    if (bagian.length === 0) {
-      bagian.push(luaLong(""));
-    }
-
-    return "table.concat({" + bagian.join(",") + "})";
-  }
-
+  const payloadBytes = pakaiSegel ?
+    lsTeksKeBytes([
+      lsBase91Encode(secretV1),
+      paketV1.nonce,
+      paketV1.cipher,
+      paketV1.tag
+    ].join("\n")) :
+    bytesSiap;
+  const reversed = payloadBytes.slice().reverse();
   const namaState = {
     n: 0,
     pakai: new Set()
   };
+  const encRaw = encodeBase91(reversed);
+  let enc = encRaw;
+
+  if (pakaiJunk &&
+      !(opsi && opsi.quoteMix === false)) {
+    let mixed = "";
+    let i = 0;
+
+    while (i < encRaw.length) {
+      const ambil = acak(6, 12);
+
+      mixed += encRaw.slice(i, i + ambil);
+      i += ambil;
+
+      if (i < encRaw.length) {
+        mixed += "'";
+      }
+    }
+
+    enc = mixed;
+  }
+
+  const usedList = alphabet91.split("").filter(
+    function (ch) {
+      return encRaw.includes(ch);
+    }
+  );
+
+  for (let i = usedList.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = usedList[i];
+
+    usedList[i] = usedList[j];
+    usedList[j] = tmp;
+  }
+
+  const hurufChunks = [];
+  let posHuruf = 0;
+
+  while (posHuruf < usedList.length) {
+    const ambilHuruf = acak(1, 3);
+
+    hurufChunks.push(
+      usedList.slice(posHuruf, posHuruf + ambilHuruf).join("")
+    );
+    posHuruf += ambilHuruf;
+  }
+
+  const usedAlphabet = hurufChunks.join(", ");
+  const usedIndex = usedList.map(
+    function (ch) {
+      return alphabet91.indexOf(ch) + 1;
+    }
+  );
+  const kunciIndex = acak(0x40, 0xff);
+  const usedIndexEnc = usedIndex.map(function (n) {
+    return n ^ kunciIndex;
+  });
+
+  const xor = buatXor(namaState);
+  const vXor = xor.nama;
+  const vData  = namaBaru(namaState);
+  const vHuruf = namaBaru(namaState);
+  const vIndex = namaBaru(namaState);
+  const vOut   = namaBaru(namaState);
+  const vDataProxy1  = namaBaru(namaState);
+  const vDataProxy2  = namaBaru(namaState);
+  const vHurufProxy1 = namaBaru(namaState);
+  const vHurufProxy2 = namaBaru(namaState);
+  const vIndexProxy1 = namaBaru(namaState);
+  const vIndexProxy2 = namaBaru(namaState);
+  const vOutProxy1   = namaBaru(namaState);
+  const vOutProxy2   = namaBaru(namaState);
+  const vHurufClean  = namaBaru(namaState);
+  const vClean  = namaBaru(namaState);
+  const vPos    = namaBaru(namaState);
+  const vText   = namaBaru(namaState);
+  const vEnv    = namaBaru(namaState);
+  const vFn     = namaBaru(namaState);
+  const vGen    = namaBaru(namaState);
+  const vRun    = namaBaru(namaState);
+  const vArgs   = namaBaru(namaState);
+  const vRet    = namaBaru(namaState);
+  const vCrypto = namaBaru(namaState);
+  const vP1     = namaBaru(namaState);
+  const vP2     = namaBaru(namaState);
+  const vP3     = namaBaru(namaState);
+  const vSecret = namaBaru(namaState);
+  const vPlain  = namaBaru(namaState);
+
+  const blokData = [
+    vData + "=" + luaLong(enc),
+    vHuruf + "=" + luaLong(usedAlphabet),
+    vIndex + "={" + usedIndexEnc.join(",") + "}",
+    "for " + vPos + "=1,#" + vIndex + " do " +
+      vIndex + "[" + vPos + "]=" + vXor + "(" +
+      vIndex + "[" + vPos + "]," + kunciIndex +
+      ") end",
+    vOut + "={}"
+  ].join(";");
+
+  const blokProxy = [
+    vDataProxy1 + "=" + vData,
+    vDataProxy2 + "=" + vDataProxy1,
+    vHurufProxy1 + "=" + vHuruf,
+    vHurufProxy2 + "=" + vHurufProxy1,
+    vIndexProxy1 + "=" + vIndex,
+    vIndexProxy2 + "=" + vIndexProxy1,
+    vOutProxy1 + "=" + vOut,
+    vOutProxy2 + "=" + vOutProxy1,
+    vHurufClean + "=string.gsub(" +
+      vHurufProxy2 + ",[[, ]],[[]])",
+    vClean + "=[[]]",
+    vText + "=[[]]"
+  ].join(";");
+
+  const skalaJunk =
+    (opsi && opsi.junkSkala) || bytes.length;
+  const jumlahJunk = (opsi &&
+      Number.isInteger(opsi.junkCount))
+    ? opsi.junkCount
+    : (opsi && opsi.junkSkala)
+      ? jumlahJunkSkala(skalaJunk, 8, 6144, 120)
+      : jumlahJunkSkala(bytes.length, 8, 2048, 40);
+  const grupJunk = [];
+
+  if (pakaiJunk) {
+    const vJunk = namaBaru(namaState);
+    const junkList = buatJunkFuse(
+      namaState, vXor, jumlahJunk,
+      Math.min(
+        (opsi && opsi.junkSkalaCap) || skalaJunk,
+        16384
+      )
+    );
+
+    junkList[0] =
+      "local " + vJunk + "=string.gsub(" +
+      luaLong(teksAcak(48)) +
+      "," + luaLong("[aeiou]") + ",[[]]);" +
+      junkList[0];
+
+    for (let i = 0; i < junkList.length; i += 3) {
+      grupJunk.push(
+        junkList.slice(i, i + 3).join(";")
+      );
+    }
+  }
+
+  const vAcc  = namaBaru(namaState);
+  const vBits = namaBaru(namaState);
+  const vA    = namaBaru(namaState);
+  const vB    = namaBaru(namaState);
+  const vVal  = namaBaru(namaState);
+  const vLow  = namaBaru(namaState);
+  const vMap  = namaBaru(namaState);
+  const vTabelChar = namaBaru(namaState);
+  const vPow  = namaBaru(namaState);
+
+  const blokCleanInit =
+    vClean + "=string.gsub(" + vDataProxy2 +
+    ",[[']],[[]]);" +
+    vMap + "={};" +
+    "for " + vPos + "=1,#" + vHurufClean +
+    " do " + vMap + "[string.byte(" +
+    vHurufClean + "," + vPos + ")]=" +
+    vIndexProxy2 + "[" + vPos + "]-1 end;" +
+    vTabelChar + "={};" +
+    "for " + vPos + "=0,255 do " +
+    vTabelChar + "[" + vPos + "]=string.char(" +
+    vPos + ") end;" +
+    vPow + "={1,2,4,8,16,32,64,128,256,512," +
+    "1024,2048,4096,8192,16384};" +
+    vAcc + "=0;" +
+    vBits + "=0;" +
+    vPos + "=1;" +
+    vOutProxy2 + "={};" +
+    vText + "=[[]]";
+
+  const blokPair =
+    "local " + vA + "," + vB +
+    "=string.byte(" + vClean + "," +
+    vPos + "," + vPos + "+1);" +
+    vA + "=" + vMap + "[" + vA + "];" +
+    "if " + vB + " then " +
+    vB + "=" + vMap + "[" + vB + "];" +
+    "local " + vVal + "=" + vA + "+" + vB +
+    "*91;" +
+    "local " + vLow + "=" + vVal + "%8192;" +
+    vAcc + "=" + vAcc + "+" + vVal +
+    "*" + vPow + "[" + vBits + "+1];" +
+    "if " + vLow + ">88 then " +
+    vBits + "=" + vBits + "+13 " +
+    "else " + vBits + "=" + vBits + "+14 end;" +
+    "while " + vBits + ">=8 do " +
+    vOutProxy2 + "[#" + vOutProxy2 +
+    "+1]=" + vTabelChar + "[" + vAcc +
+    "%256];" +
+    vAcc + "=math.floor(" + vAcc + "/256);" +
+    vBits + "=" + vBits + "-8 end " +
+    "else " +
+    vAcc + "=" + vAcc + "+" + vA +
+    "*" + vPow + "[" + vBits + "+1];" +
+    vBits + "=" + vBits + "+7;" +
+    "if " + vBits + ">=8 then " +
+    vOutProxy2 + "[#" + vOutProxy2 +
+    "+1]=" + vTabelChar + "[" + vAcc +
+    "%256] end " +
+    "end;" +
+    vPos + "=" + vPos + "+2";
+
   const decompV1 = pakaiCompress ?
     buatDecompressLZ(namaState) : null;
+  const blokReverse =
+    vText + "=string.reverse(table.concat(" +
+    vOutProxy2 + "));" +
+    (pakaiCompress && !pakaiSegel ?
+      vText + "=" + decompV1.nama + "(" +
+      vText + ");" : "") +
+    "if #" + vText + "==0 and #" + vClean +
+    ">0 then " + vText + "=" + vText + " end";
+
+  const blokTranslate =
+    blokCleanInit + ";" +
+    "while " + vPos + "<=#" + vClean +
+    " do " + blokPair + " end;" +
+    blokReverse;
+
+  const vGenEnv = namaBaru(namaState);
+  const vErr    = namaBaru(namaState);
+  const vStateArg = namaBaru(namaState);
+  const vLs0 = namaBaru(namaState);
+  const vSc0 = namaBaru(namaState);
+  const vTc0 = namaBaru(namaState);
+  const vDecoy = namaBaru(namaState);
+  const vTranslateFn = namaBaru(namaState);
+  const blokTranslateDef =
+    vTranslateFn + "=function() " +
+    blokTranslate + " end";
+
+  const blokCrypto = pakaiSegel ?
+    vCrypto + "=(function() " +
+    buatCryptoLua() +
+    " end)()" :
+    vCrypto + "=nil";
+  const blokBuka = pakaiSegel ?
+    "local " + vP1 + "=string.find(" + vText +
+    "," + luaLong("\n") + ",1,true);" +
+    "local " + vP2 + "=string.find(" + vText +
+    "," + luaLong("\n") + "," + vP1 + "+1,true);" +
+    "local " + vP3 + "=string.find(" + vText +
+    "," + luaLong("\n") + "," + vP2 + "+1,true);" +
+    "if not " + vP1 + " or not " + vP2 +
+    " or not " + vP3 + " then " +
+    kodeWarn("v1 load") + ";return 0 end;" +
+    "local " + vSecret + "=" + vCrypto +
+    "[4](string.sub(" + vText + ",1," + vP1 +
+    "-1));" +
+    "local " + vPlain + "=" + vCrypto +
+    "[2](" + vSecret + "," + luaLong(labelV1) +
+    ",string.sub(" + vText + "," + vP1 + "+1," +
+    vP2 + "-1),string.sub(" + vText + "," +
+    vP2 + "+1," + vP3 + "-1),string.sub(" +
+    vText + "," + vP3 + "+1));" +
+    "if not " + vPlain + " then " +
+    kodeWarn("v1 load") + ";return 0 end;" +
+    vText + "=" + vPlain + ";" +
+    (pakaiCompress ?
+      vText + "=" + decompV1.nama + "(" +
+      vText + ");" : "") :
+    vCrypto + "=nil";
+
+  const blokEnv =
+    vEnv + "=getfenv and getfenv();" +
+    vFn + "=" + vEnv + " and (" +
+    vEnv + "[string.char(" +
+    angka([108, 111, 97, 100, 115, 116, 114, 105, 110, 103]) +
+    ")] or " +
+    vEnv + "[string.char(" +
+    angka([108, 111, 97, 100]) +
+    ")]);" +
+    vGen + "=(" + vEnv + " and " +
+    vEnv + "[string.char(" +
+    angka([103, 101, 116, 103, 101, 110, 118]) +
+    ")]) or getgenv;" +
+    "if " + vGen + " then " +
+    "local " + vGenEnv + "=" + vGen + "();" +
+    vFn + "=" + vFn + " or " +
+    vGenEnv + "[string.char(" +
+    angka([108, 111, 97, 100, 115, 116, 114, 105, 110, 103]) +
+    ")] or " +
+    vGenEnv + "[string.char(" +
+    angka([108, 111, 97, 100]) +
+    ")] end;" +
+    vFn + "=" + vFn + " or load;" +
+    "loadstring=loadstring or " + vFn;
+
+  const blokAntiHookAwal =
+    vLs0 + "=loadstring or load;" +
+    vSc0 + "=string.char;" +
+    vTc0 + "=table.concat;" +
+    "if islclosure and " + vLs0 + " and " +
+    "islclosure(" + vLs0 + ") then " +
+    kodeWarn("anti hook") + ";return 0 end";
+
+  const blokAntiHookAkhir =
+    "if string.char~=" + vSc0 + " or " +
+    "table.concat~=" + vTc0 + " then " +
+    kodeWarn("anti hook") + ";return 0 end;" +
+    "if islclosure and " + vFn + " and " +
+    "islclosure(" + vFn + ") then " +
+    kodeWarn("anti hook") + ";return 0 end";
+
+  const blokDecoy =
+    "local " + vDecoy + "=" + vFn + "(" +
+    luaLong(
+      "local a=731;local b=a*3;" +
+      "local c={x=b,y=a};return c"
+    ) + ");" +
+    "if " + vDecoy + " then pcall(" +
+    vDecoy + ") end";
+
+  const blokLoad =
+    "if not " + vFn + " then " +
+    kodeWarn("v1 loadstring ga ada") +
+    ";return 0 end;" +
+    blokDecoy + ";" +
+    vRun + "," + vErr + "=" + vFn +
+    "(" + vText + ");" +
+    "if not " + vRun + " then " +
+    kodeWarnErr("v1 load", vErr) +
+    ";return 0 end";
+
+  const blokRun = stateArg ?
+    vRet + "=table.pack(" + vRun + "(" +
+    vStateArg + ",(table.unpack or unpack)(" +
+    vArgs + ",1," + vArgs + ".n)))" :
+    vRet + "=table.pack(" + vRun +
+    "((table.unpack or unpack)(" +
+    vArgs + ",1," + vArgs + ".n)))";
+
   const parts = [];
 
-  parts.push("local lsArgs=table.pack(...)");
+  parts.push(xor.code);
+  parts.push("local " + vArgs + "=table.pack(...)");
 
   if (stateArg) {
     parts.push(
-      "local lsState=lsArgs[1];" +
-      "table.remove(lsArgs,1);" +
-      "lsArgs.n=lsArgs.n-1"
+      "local " + vStateArg + "=" + vArgs + "[1];" +
+      "table.remove(" + vArgs + ",1);" +
+      vArgs + ".n=" + vArgs + ".n-1"
     );
   }
+  parts.push(
+    "local " + [
+      vData, vHuruf, vIndex, vOut,
+      vDataProxy1, vDataProxy2,
+      vHurufProxy1, vHurufProxy2
+    ].join(",")
+  );
+  parts.push(
+    "local " + [
+      vIndexProxy1, vIndexProxy2,
+      vOutProxy1, vOutProxy2,
+      vHurufClean, vClean, vPos, vText
+    ].join(",")
+  );
+  parts.push(
+    "local " + [
+      vEnv, vFn, vGen, vRun, vRet, vAcc, vBits, vErr,
+      vLs0, vSc0, vTc0, vMap, vTabelChar, vPow,
+      vTranslateFn, vCrypto
+    ].join(",")
+  );
+  const blokList = [];
+  const tengahJunk = Math.ceil(grupJunk.length / 2);
 
-  parts.push(
-    "local lsCrypto=(function() " +
-    buatCryptoLua() +
-    " end)()"
+  grupJunk.slice(0, tengahJunk).forEach(
+    function (grup) {
+      blokList.push(grup);
+    }
   );
-  parts.push(
-    "local lsSecret=lsCrypto.base91Decode(" +
-    potong(lsBase91Encode(secret)) + ")"
-  );
-  parts.push(
-    "local lsPlain=lsCrypto.buka(lsSecret," +
-    luaLong(label) + "," +
-    potong(paket.nonce) + "," +
-    potong(paket.cipher) + "," +
-    potong(paket.tag) + ")"
-  );
-  parts.push(
-    "if not lsPlain then " +
-    kodeWarn("v1 load") +
-    ";return 0 end"
-  );
+  blokList.push(blokData);
+  blokList.push(blokProxy);
 
+  blokList.push(blokAntiHookAwal);
+  blokList.push(vTranslateFn + "()");
+  blokList.push(blokEnv);
+  blokList.push(blokAntiHookAkhir);
+  blokList.push(blokCrypto);
+  blokList.push(blokBuka);
+  blokList.push(blokLoad);
+  blokList.push(blokRun);
+
+  grupJunk.slice(tengahJunk).forEach(
+    function (grup) {
+      blokList.push(grup);
+    }
+  );
   if (pakaiCompress) {
-    parts.push("local " + decompV1.nama);
+    parts.push(
+      "local " + decompV1.nama
+    );
     parts.push(decompV1.code);
-    parts.push(
-      "lsPlain=" + decompV1.nama + "(lsPlain)"
-    );
   }
 
-  parts.push("local lsFn=loadstring or load");
+  parts.push(blokTranslateDef);
+  parts.push(buatCFF(
+    namaState, vXor, blokList, bytes.length
+  ));
   parts.push(
-    "if not lsFn then " +
-    kodeWarn("v1 loadstring ga ada") +
-    ";return 0 end"
+    "if " + vRet + " then return " +
+    "(table.unpack or unpack)(" +
+    vRet + ",1," + vRet + ".n) end"
   );
-  parts.push("local lsRun,lsErr=lsFn(lsPlain)");
-  parts.push(
-    "if not lsRun then " +
-    kodeWarnErr("v1 load", "lsErr") +
-    ";return 0 end"
-  );
+  parts.push("return nil");
 
-  if (stateArg) {
-    parts.push(
-      "local lsRet=table.pack(lsRun(lsState," +
-      "(table.unpack or unpack)(lsArgs,1,lsArgs.n)))"
-    );
-  } else {
-    parts.push(
-      "local lsRet=table.pack(lsRun(" +
-      "(table.unpack or unpack)(lsArgs,1,lsArgs.n)))"
-    );
+  const code = ubahNumberHex(parts.join(";") + ";");
+
+  if (!pakaiSegel &&
+      !testObfV1(src, enc, code, pakaiCompress)) {
+    throw new Error("obfuscation test failed");
   }
 
-  parts.push(
-    "return (table.unpack or unpack)(lsRet,1,lsRet.n)"
-  );
-
-  return parts.join(";") + ";";
+  return code;
 }
 
 function hashTeks(s) {
@@ -3812,7 +4165,8 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const pakaiCompress = !!(opsi && opsi.compress);
   const ukuranChunk = compact ?
     (pakaiCompress ? 16384 : 8192) : 1024;
-  const maksChunkText = ukuranChunk + 16;
+  const maksChunkText =
+    Math.ceil(ukuranChunk * 1.24) + 16;
   const junkBoost = (opsi && opsi.junkBoost) || 0;
   const bytesAsli =
     Array.from(new TextEncoder().encode(src));
@@ -3820,15 +4174,11 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     compressLZ(bytesAsli) : bytesAsli;
   const seed = (opsi && opsi.webKey) ?
     opsi.webKey.seed : randomSeed();
-  const secretVM = lsSha256(
-    lsTeksKeBytes("ls-vm-seed")
-      .concat([0], lsTeksKeBytes(String(seed)))
-  );
-  const paketVM = lsSegel(secretVM, "ls-vm", bytes);
-  const testBytes = lsBuka(secretVM, "ls-vm", paketVM);
+  const key = keyDariSeed(seed);
+  const enc = encryptVM(bytes, key);
+  const testBytes = decryptVM(enc, key);
 
-  if (!testBytes ||
-      testBytes.join(",") !== bytes.join(",")) {
+  if (testBytes.join(",") !== bytes.join(",")) {
     throw new Error("VM test failed");
   }
 
@@ -3838,25 +4188,16 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     throw new Error("VM compress test failed");
   }
 
-  const chunks = [];
+  let checksum = 5381;
 
-  if (compact) {
-    for (let i = 0; i < paketVM.cipher.length;
-         i += ukuranChunk) {
-      chunks.push(
-        paketVM.cipher.slice(i, i + ukuranChunk)
-      );
-    }
-  } else {
-    const cipherBytes = lsTeksKeBytes(paketVM.cipher);
-
-    for (let i = 0; i < cipherBytes.length; i += 1024) {
-      chunks.push(cipherBytes.slice(i, i + 1024));
-    }
+  for (const byte of bytes) {
+    checksum = (checksum * 33 + byte) % 4294967296;
   }
 
-  if (chunks.length === 0) {
-    chunks.push(compact ? "" : [0]);
+  const chunks = [];
+
+  for (let i = 0; i < enc.length; i += ukuranChunk) {
+    chunks.push(enc.slice(i, i + ukuranChunk));
   }
 
   const namaOpcode = [
@@ -3885,7 +4226,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
 
   const logical = [];
 
-  logical.push({ op: opcode.init, a: 0, b: 0 });
+  logical.push({ op: opcode.init, a: 5381, b: 0 });
 
   chunks.forEach(function (chunk, i) {
     logical.push({
@@ -3910,7 +4251,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
 
   const posCheck = logical.length;
 
-  logical.push({ op: opcode.check, a: 0, b: 0 });
+  logical.push({ op: opcode.check, a: checksum, b: 0 });
   logical.push({ op: opcode.load, a: 3, b: 1 });
   logical.push({ op: opcode.call, a: 4, b: 3 });
   logical.push({ op: opcode.return, a: 4, b: 0 });
@@ -3967,7 +4308,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
 
   function encArray(list, kunci) {
     return list.map(function (n) {
-      return n + kunci;
+      return (n ^ kunci) >>> 0;
     });
   }
 
@@ -3975,7 +4316,15 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const aEnc = encArray(aArray, kunciA);
   const bEnc = encArray(bArray, kunciB);
   const nEnc = encArray(nArray, kunciN);
-  const chunkEnc = chunks;
+  const chunkEnc = compact ?
+    chunks.map(function (chunk) {
+      return encodeBase91(chunk);
+    }) :
+    chunks.map(function (chunk) {
+      return chunk.map(function (byte) {
+        return byte ^ kunciChunk;
+      });
+    });
 
   const domainHash = hashTeks(domainWeb);
   const target = (seed - domainHash + 4294967296) %
@@ -4035,9 +4384,6 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const vMap = namaBaru(namaState);
   const vPow = namaBaru(namaState);
   const vAlpha = namaBaru(namaState);
-  const vCrypto = namaBaru(namaState);
-  const vNonce = namaBaru(namaState);
-  const vTag = namaBaru(namaState);
   const decompVM = pakaiCompress ?
     buatDecompressLZ(namaState) : null;
 
@@ -4055,9 +4401,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     vA + "={" + aEnc.join(",") + "}",
     vB + "={" + bEnc.join(",") + "}",
     vN + "={" + nEnc.join(",") + "}",
-    vChunk + "={" + chunkText + "}",
-    vNonce + "=" + luaLong(paketVM.nonce),
-    vTag + "=" + luaLong(paketVM.tag)
+    vChunk + "={" + chunkText + "}"
   ].join(";");
 
   const blokHealthAwal =
@@ -4079,16 +4423,23 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       "]>1024 then return " + vRem +
       "(712) end end");
 
-  const blokDecodeArray =
+  const blokDecodeArray = [
     "for " + vI + "=1,#" + vOp + " do " +
-      vOp + "[" + vI + "]=" + vOp + "[" + vI +
-      "]-" + kunciOp + ";" +
-      vA + "[" + vI + "]=" + vA + "[" + vI +
-      "]-" + kunciA + ";" +
-      vB + "[" + vI + "]=" + vB + "[" + vI +
-      "]-" + kunciB + ";" +
-      vN + "[" + vI + "]=" + vN + "[" + vI +
-      "]-" + kunciN + " end";
+      vOp + "[" + vI + "]=" + vXor + "(" +
+      vOp + "[" + vI + "]," + kunciOp + ");" +
+      vA + "[" + vI + "]=" + vXor + "(" +
+      vA + "[" + vI + "]," + kunciA + ");" +
+      vB + "[" + vI + "]=" + vXor + "(" +
+      vB + "[" + vI + "]," + kunciB + ");" +
+      vN + "[" + vI + "]=" + vXor + "(" +
+      vN + "[" + vI + "]," + kunciN + ") end",
+    compact ? vChunk + "=" + vChunk :
+      "for " + vI + "=1,#" + vChunk + " do " +
+      "for " + vJ + "=1,#" + vChunk + "[" + vI +
+      "] do " + vChunk + "[" + vI + "][" + vJ +
+      "]=" + vXor + "(" + vChunk + "[" + vI +
+      "][" + vJ + "]," + kunciChunk + ") end end"
+  ].join(";");
 
   let blokSeed = [
     vKey + "={}",
@@ -4121,10 +4472,14 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vHash + "=" + vHash,
     vSeed + "=(" + vSeed + "+" + vHash +
       ")%4294967296",
-    vKey + "=" + vCrypto + ".sha256(" +
-      luaLong("ls-vm-seed") +
-      "..string.char(0)..string.format(" +
-      luaLong("%.0f") + "," + vSeed + "))"
+    vState + "=" + vSeed,
+    "for " + vI + "=1,32 do " +
+      vState + "=(" + vState +
+      "*1664525+1013904223)%4294967296;" +
+      vKey + "[" + vI + "]=math.floor(" +
+      vState + "/16777216)%256 end",
+    vStream + "=(" +
+      vKey + "[1]*37+" + vKey + "[2])%256"
   ].join(";");
 
   if (opsi && opsi.webKey) {
@@ -4146,10 +4501,14 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vAccess + ".used=true",
       vSeed + "=" + vAccess + ".key%4294967296",
       vAccess + ".key=nil",
-      vKey + "=" + vCrypto + ".sha256(" +
-        luaLong("ls-vm-seed") +
-        "..string.char(0)..string.format(" +
-        luaLong("%.0f") + "," + vSeed + "))"
+      vState + "=" + vSeed,
+      "for " + vI + "=1,32 do " +
+        vState + "=(" + vState +
+        "*1664525+1013904223)%4294967296;" +
+        vKey + "[" + vI + "]=math.floor(" +
+        vState + "/16777216)%256 end",
+      vStream + "=(" +
+        vKey + "[1]*37+" + vKey + "[2])%256"
     ].join(";");
   }
 
@@ -4183,36 +4542,89 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       "1024,2048,4096,8192,16384};" : "") +
     vPc + "=" + posOf[0];
 
-  const arrayTextVM = [opEnc, aEnc, bEnc, nEnc]
-    .map(function (list) { return list.join(","); })
-    .join(";") + ";" +
-    chunkEnc.map(function (chunk) {
-      return chunk.length;
-    }).join(",");
-  const arrayHash91 = lsBase91Encode(
-    lsSha256(lsTeksKeBytes(arrayTextVM))
-  );
-  const keyHash91 = lsBase91Encode(
-    lsSha256(secretVM)
-  );
+  let arrayHash = 5381;
+
+  [opEnc, aEnc, bEnc, nEnc].forEach(function (list) {
+    list.forEach(function (n) {
+      arrayHash = (arrayHash * 33 + (n % 1000003)) %
+        4294967296;
+    });
+  });
+  chunkEnc.forEach(function (chunk) {
+    arrayHash = (arrayHash * 33 + chunk.length) %
+      4294967296;
+  });
+
+  let keyHash = 5381;
+
+  key.forEach(function (byte) {
+    keyHash = (keyHash * 33 + byte) % 4294967296;
+  });
+
+  let centHash = 5381;
+
+  [opEnc, aEnc, bEnc, nEnc].forEach(function (list) {
+    list.forEach(function (n) {
+      centHash = (centHash * 131 + (n % 1000003) +
+        (centHash % 251)) % 4294967296;
+    });
+  });
+  chunkEnc.forEach(function (chunk) {
+    centHash = (centHash * 131 + chunk.length +
+      (centHash % 251)) % 4294967296;
+  });
+
+  const tamperShareA = randomSeed();
+  const tamperShareB = randomSeed();
+  const tamperShareC = randomSeed();
+  const streamExpected = (key[0] * 37 + key[1]) % 256;
 
   const blokAntiTamperAwal = antiTamper ?
-    "local " + vTamperInfo + "={};" +
+    vTamper + "=5381;" +
+    "for " + vI + "=1,#" + vOp + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vOp +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vA + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vA +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vB + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vB +
+    "[" + vI + "]%1000003)%4294967296 end;" +
+    "for " + vI + "=1,#" + vN + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vN +
+    "[" + vI + "]%1000003)%4294967296 end;" +
     "for " + vI + "=1,#" + vChunk + " do " +
-    vTamperInfo + "[" + vI + "]=#" + vChunk +
-    "[" + vI + "] end;" +
-    vTamper + "=" + vCrypto + ".base91Encode(" +
-    vCrypto + ".sha256(table.concat(" + vOp +
-    "," + luaLong(",") + ").." + luaLong(";") +
-    "..table.concat(" + vA + "," + luaLong(",") +
-    ").." + luaLong(";") + "..table.concat(" +
-    vB + "," + luaLong(",") + ").." +
-    luaLong(";") + "..table.concat(" + vN + "," +
-    luaLong(",") + ").." + luaLong(";") +
-    "..table.concat(" + vTamperInfo + "," +
-    luaLong(",") + ")));" +
-    "if " + vTamper + "~=" + luaLong(arrayHash91) +
-    " then return " + vRem + "(716) end;" +
+    vTamper + "=(" + vTamper + "*33+#" + vChunk +
+    "[" + vI + "])%4294967296 end;" +
+    "if " + vTamper + "~=" + vXor + "(" +
+    ((arrayHash ^ tamperShareA) >>> 0) + "," +
+    tamperShareA + ") then return " + vRem +
+    "(716) end;" +
+    vTamper + "=5381;" +
+    "for " + vI + "=1,#" + vOp + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vOp +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vA + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vA +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vB + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vB +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vN + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vN +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vChunk + " do " +
+    vTamper + "=(" + vTamper + "*131+#" + vChunk +
+    "[" + vI + "]+" + vTamper +
+    "%251)%4294967296 end;" +
+    "if " + vTamper + "~=" + vXor + "(" +
+    ((centHash ^ tamperShareC) >>> 0) + "," +
+    tamperShareC + ") then return " + vRem +
+    "(716) end;" +
     vTamper + "=" + acak(1000, 99999) + ";" +
     "if (" + vTamper + "*" + vTamper + "+" +
     vTamper + ")%2~=0 then return " + vRem +
@@ -4246,10 +4658,15 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     ") or islclosure(" + vSc0 +
     ") or islclosure(" + vTc0 +
     ")) then return " + vRem + "(716) end;" +
-    vTamper + "=" + vCrypto + ".base91Encode(" +
-    vCrypto + ".sha256(" + vKey + "));" +
-    "if " + vTamper + "~=" + luaLong(keyHash91) +
-    " then return " + vRem + "(716) end;" +
+    vTamper + "=5381;" +
+    "for " + vI + "=1,#" + vKey + " do " +
+    vTamper + "=(" + vTamper + "*33+" + vKey +
+    "[" + vI + "])%4294967296 end;" +
+    "if " + vTamper + "~=" + vXor + "(" +
+    ((keyHash ^ tamperShareB) >>> 0) + "," +
+    tamperShareB + ") or " + vStream + "~=" +
+    streamExpected + " then return " + vRem +
+    "(716) end;" +
     "local " + vTamperFn +
     "=debug and debug.getinfo;" +
     "if type(" + vTamperFn + ")==[[function]] then " +
@@ -4329,9 +4746,40 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "local " + vIsi + "=" + vChunk + "[" +
     vA + "[" + vPc + "]];" +
     "if type(" + vIsi + ")~=[[string]] or #" +
-    vIsi + ">" + maksChunkText + " then " +
+    vIsi + "==0 or #" + vIsi + ">" +
+    maksChunkText + " then " +
     vRem + "(712) else " +
-    vR + "[" + vB + "[" + vPc + "]]=" + vIsi + ";" +
+    "local " + vOut + "={};" +
+    "local " + vBase + "=(" +
+    vA + "[" + vPc + "]-1)*" + ukuranChunk + ";" +
+    "local " + vDone + "=0;" +
+    "local " + vAcc + "=0;" +
+    "local " + vBits + "=0;" +
+    "local " + vVal + "=-1;" +
+    "for " + vI + "=1,#" + vIsi + " do " +
+    "local " + vD + "=" + vMap +
+    "[string.byte(" + vIsi + "," + vI + ")];" +
+    "if " + vD + "==nil then " + vRem +
+    "(712) elseif " + vVal + "<0 then " +
+    vVal + "=" + vD + " else " +
+    vVal + "=" + vVal + "+" + vD + "*91;" +
+    vAcc + "=" + vAcc + "+" + vVal + "*" +
+    vPow + "[" + vBits + "+1];" +
+    "if " + vVal + "%8192>88 then " +
+    vBits + "=" + vBits + "+13 else " +
+    vBits + "=" + vBits + "+14 end;" +
+    "while " + vBits + ">=8 do " +
+    "local " + vC + "=" + vAcc + "%256;" +
+    vAcc + "=math.floor(" + vAcc + "/256);" +
+    vBits + "=" + vBits + "-8;" +
+    emitCompact() + " end;" +
+    vVal + "=-1 end end;" +
+    "if " + vVal + ">=0 then " +
+    "local " + vC + "=(" + vAcc + "+" + vVal +
+    "*" + vPow + "[" + vBits + "+1])%256;" +
+    emitCompact() + " end;" +
+    vR + "[" + vB + "[" + vPc + "]]=" +
+    "table.concat(" + vOut + ");" +
     vPc + "=" + vN + "[" + vPc + "] end " :
     "elseif " + vKode + "==" + opcode.decrypt +
     " then " +
@@ -4341,10 +4789,22 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     vIsi + "==0 or #" + vIsi + ">1024 then " +
     vRem + "(712) else " +
     "local " + vOut + "={};" +
+    "local " + vBase + "=(" +
+    vA + "[" + vPc + "]-1)*1024;" +
     "for " + vI + "=1,#" + vIsi + " do " +
+    "local " + vPos + "=" + vBase + "+" + vI + ";" +
+    "local " + vK + "=" + vKey + "[(" +
+    vPos + "-1)%32+1];" +
+    "local " + vC + "=" + vIsi + "[" + vI + "];" +
+    "local " + vByte + "=(" +
+    vC + "-" + vK + "-" + vPos + "*17-" +
+    vStream + ")%256;" +
+    vStream + "=(" + vStream + "*33+" +
+    vC + "+" + vK + ")%256;" +
+    vR + "[2]=(" + vR + "[2]*33+" +
+    vByte + ")%4294967296;" +
     vOut + "[#" + vOut + "+1]=" +
-    vTabelCharVM + "[" + vIsi + "[" + vI +
-    "]] end;" +
+    vTabelCharVM + "[" + vByte + "] end;" +
     vR + "[" + vB + "[" + vPc + "]]=" +
     "table.concat(" + vOut + ");" +
     vPc + "=" + vN + "[" + vPc + "] end ";
@@ -4359,7 +4819,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "else " +
     "local " + vKode + "=" + vOp + "[" + vPc + "];" +
     "if " + vKode + "==" + opcode.init + " then " +
-    "if " + vA + "[" + vPc + "]~=0 then " +
+    "if " + vA + "[" + vPc + "]~=5381 then " +
     vRem + "(715) else " +
     vR + "[2]=" + vA + "[" + vPc + "];" +
     vR + "[1]=[[]];" +
@@ -4382,12 +4842,9 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     vPc + "=" + vN + "[" + vPc + "] " +
     "elseif " + vKode + "==" + opcode.check +
     " then " +
-    "local " + vIsi + "=" + vCrypto + ".buka(" +
-    vKey + "," + luaLong("ls-vm") + "," +
-    vNonce + "," + vR + "[1]," + vTag + ");" +
-    "if not " + vIsi + " then " + vRem + "(701) " +
-    "else " + vR + "[1]=" + vIsi + ";" +
-    vPc + "=" + vN + "[" + vPc +
+    "if " + vR + "[2]~=" + vA + "[" + vPc +
+    "] then " + vRem + "(701) " +
+    "else " + vPc + "=" + vN + "[" + vPc +
     "] end " +
     "elseif " + vKode + "==" + opcode.load +
     " then " +
@@ -4456,9 +4913,10 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "if not " + vR + "[1] then " +
     vR + "[1]=[[]] end;" +
     "if not " + vR + "[2] then " +
-    vR + "[2]=0 end";
+    vR + "[2]=5381 end";
 
   const blokPcFinish =
+    vStream + "=(" + vStream + "*33+7)%256;" +
     "if " + vRet + " then " +
     vRet + "=" + vRet + " end";
 
@@ -4506,7 +4964,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vPc, vI, vJ, vRet, vLs0, vSc0, vTc0,
       vRem, vSehat, vLangkah, vBatas,
       vCalling, vTabelCharVM, vTamper, vTranslateVMFn,
-      vMap, vPow, vAlpha, vCrypto, vNonce, vTag
+      vMap, vPow, vAlpha
     ].join(",") +
     (pakaiCompress ? "," + decompVM.nama : "")
   );
@@ -4572,11 +5030,6 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     parts.push(decompVM.code);
   }
 
-  parts.push(
-    vCrypto + "=(function() " +
-    buatCryptoLua() +
-    " end)()"
-  );
   parts.push(blokTranslateVMDef);
   parts.push(
     vRem + "=function(" + vRemKode + ") " +
@@ -4613,7 +5066,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   );
   parts.push("return nil");
 
-  return parts.join(";") + ";";
+  return ubahNumberHex(parts.join(";") + ";");
 }
 
 function buatGuardian(
@@ -4754,18 +5207,20 @@ function buatCFVMF(src, opsi) {
     Array.from(new TextEncoder().encode(src));
   const bytes = pakaiCompress ?
     compressLZ(bytesAsli) : bytesAsli;
+  const seedLabelCF = teksAcak(10);
+  const labelCF = teksAcak(12);
   const secretCF = lsSha256(
-    lsTeksKeBytes("ls-cfvmf-seed")
+    lsTeksKeBytes(seedLabelCF)
       .concat([0], lsTeksKeBytes(String(opsi.seed)))
   );
-  const paketCF = lsSegel(secretCF, "ls-cfvmf", bytes);
-  const testCF = lsBuka(secretCF, "ls-cfvmf", paketCF);
+  const paketCF = lsSegel(secretCF, labelCF, bytes);
+  const testCF = lsBuka(secretCF, labelCF, paketCF);
 
   if (!testCF || testCF.join(",") !== bytes.join(",")) {
     throw new Error("CFVMF test failed");
   }
 
-  const ukuranChunk = 4096;
+  const ukuranChunk = 1024;
   const chunks = [];
 
   for (let i = 0; i < paketCF.cipher.length;
@@ -4972,8 +5427,8 @@ function buatCFVMF(src, opsi) {
     vEntry + ".key=nil;" +
     vSeedText + "=string.format([[%.0f]]," +
     vSeed + ");" +
-    vKey + "=" + vCrypto + ".sha256(" +
-    luaLong("ls-cfvmf-seed") +
+    vKey + "=" + vCrypto + "[1](" +
+    luaLong(seedLabelCF) +
     "..string.char(0).." + vSeedText + ");" +
     vOut + "={};" +
     vNonce + "=" + luaLong(paketCF.nonce) + ";" +
@@ -4994,8 +5449,8 @@ function buatCFVMF(src, opsi) {
     blokCabang +
     "else " + kodeWarn("cfvmf state") +
     ";return 0 end end;" +
-    vText + "=" + vCrypto + ".buka(" + vKey +
-    "," + luaLong("ls-cfvmf") + "," + vNonce +
+    vText + "=" + vCrypto + "[2](" + vKey +
+    "," + luaLong(labelCF) + "," + vNonce +
     ",table.concat(" + vOut + ")," + vTag + ");" +
     "if not " + vText + " then " +
     kodeWarn("cfvmf checksum") + ";return 0 end;" +
@@ -5808,7 +6263,8 @@ async function buatObfV2(
       junkCount: pakaiCompress ? 0 : 4,
       junkSkalaCap: 1024,
       quoteMix: false,
-      compress: pakaiCompress
+      compress: pakaiCompress,
+      segel: false
     }
   );
 
@@ -8624,9 +9080,9 @@ function buatHelperMacro(namaState, vXor) {
   );
   parts.push(
     "local " + vDecrypt +
-    "=function(secret,label,nonce,cipher,tag) " +
-    "return " + vCrypto + ".buka(secret,label,nonce," +
-    "cipher,tag) end"
+    "=function(a,b,c,d,e) " +
+    "return " + vCrypto + "[2](a,b,c," +
+    "d,e) end"
   );
   parts.push(
     "local " + vKeyHex + "=function(hex) " +
@@ -8707,8 +9163,8 @@ function blokKeyMacro(
         return "local " + vKeyBytes + "=" +
           helper.keyHex + "(" + vRuntime + ");" +
           "if not " + vKeyBytes + " or " +
-          helper.crypto + ".base91Encode(" +
-          helper.crypto + ".sha256(string.lower(" +
+          helper.crypto + "[3](" +
+          helper.crypto + "[1](string.lower(" +
           vRuntime + ")))~=" + luaLong(expected) +
           " then " +
           kodeWarn(systemWarn) +
@@ -8730,7 +9186,7 @@ function blokKeyMacro(
       "({" + isi + "})",
     ambil: function () {
       return "local " + vKeyBytes + "=" +
-        helper.crypto + ".base91Decode(table.concat(" +
+        helper.crypto + "[4](table.concat(" +
         vKey + "))";
     }
   };
@@ -8947,19 +9403,21 @@ function bungkusMacro(code, macro, stateDummy) {
     let ambilPlain;
 
     if (entry.jenis === "crypto") {
+      const labelInner = teksAcak(12);
+      const labelOuter = teksAcak(12);
       const secret2 = entry.keyHex
         ? lsSha256(
-            lsTeksKeBytes("ls-crypto-outer")
+            lsTeksKeBytes(labelOuter)
               .concat([0], secret1)
           )
         : randomBytesMacro(32);
       const inner = lsSegel(
-        secret1, "ls-crypto-inner", plainBytes
+        secret1, labelInner, plainBytes
       );
       const innerText = inner.nonce + "\n" +
         inner.cipher + "\n" + inner.tag;
       const outer = lsSegel(
-        secret2, "ls-crypto-outer",
+        secret2, labelOuter,
         lsTeksKeBytes(innerText)
       );
       const cipher = blokCipherMacro(
@@ -8985,7 +9443,7 @@ function bungkusMacro(code, macro, stateDummy) {
         ambilKey1 + ";" + key2.ambil() + ";" +
         "local " + vOuter + "=" + helper.decrypt +
         "(" + vKeyBytes2 + "," +
-        luaLong("ls-crypto-outer") + "," +
+        luaLong(labelOuter) + "," +
         cipher.nonce + "," + cipher.cipher + "," +
         cipher.tag + ");" +
         "if not " + vOuter + " then " +
@@ -9002,7 +9460,7 @@ function bungkusMacro(code, macro, stateDummy) {
         ",0) end;" +
         "local " + vPlain + "=" + helper.decrypt +
         "(" + vKeyBytes + "," +
-        luaLong("ls-crypto-inner") + "," +
+        luaLong(labelInner) + "," +
         "string.sub(" + vOuter + ",1," + vP1 + "-1)," +
         "string.sub(" + vOuter + "," + vP1 + "+1," +
         vP2 + "-1)," +
@@ -9013,9 +9471,7 @@ function bungkusMacro(code, macro, stateDummy) {
         ",0) end;";
       ambilPlain = { code: ambilPlain, plain: vPlain };
     } else {
-      const label = entry.jenis === "encstring"
-        ? "ls-encstring"
-        : "ls-encfunc";
+      const label = teksAcak(12);
       const paket = lsSegel(secret1, label, plainBytes);
       const cipher = blokCipherMacro(
         namaState, helper, paket
@@ -9212,12 +9668,13 @@ function bungkusMacro(code, macro, stateDummy) {
           entry.expected.join(",") + ";";
       }
     ).join("");
+    const labelPrecheck = teksAcak(12);
     const secretPrecheck = lsSha256(
-      lsTeksKeBytes("ls-precheck")
+      lsTeksKeBytes(labelPrecheck)
         .concat([0], lsTeksKeBytes(canonical))
     );
     const paketPrecheck = lsSegel(
-      secretPrecheck, "ls-precheck", codeBytes
+      secretPrecheck, labelPrecheck, codeBytes
     );
     const cipher = blokCipherMacro(
       namaState, helper, paketPrecheck
@@ -9235,12 +9692,12 @@ function bungkusMacro(code, macro, stateDummy) {
     parts.push(cipher.code);
     parts.push(
       "local " + vSecret + "=" + helper.crypto +
-      ".sha256(" + luaLong("ls-precheck") +
+      "[1](" + luaLong(labelPrecheck) +
       "..string.char(0).." + vTotal + ")"
     );
     parts.push(
       "local " + vPlain + "=" + helper.decrypt +
-      "(" + vSecret + "," + luaLong("ls-precheck") +
+      "(" + vSecret + "," + luaLong(labelPrecheck) +
       "," + cipher.nonce + "," + cipher.cipher +
       "," + cipher.tag + ")"
     );
@@ -10101,7 +10558,8 @@ async function buatObfV3(
       junkCount: pakaiCompress ? 0 : 4,
       junkSkalaCap: 1024,
       quoteMix: false,
-      compress: pakaiCompress
+      compress: pakaiCompress,
+      segel: false
     }
   );
   const code = await buatObfV2(
@@ -10161,7 +10619,8 @@ async function buatObfV4(
           junkCount: pakaiCompress ? 0 : 4,
           junkSkalaCap: 1024,
           quoteMix: false,
-          compress: pakaiCompress
+          compress: pakaiCompress,
+          segel: false
         }
       );
 
@@ -10185,7 +10644,8 @@ async function buatObfV4(
           junkCount: pakaiCompress ? 0 : 4,
           junkSkalaCap: 1024,
           quoteMix: false,
-          compress: pakaiCompress
+          compress: pakaiCompress,
+          segel: false
         }
       );
 
@@ -10752,7 +11212,6 @@ try {
 
 setTheme(themeAwal === "light" ? "light" : "dark");
 pilihPage("home");
-
     </script>
   </body>
 </html>
