@@ -3107,39 +3107,82 @@ async function buatObfV2(
     " parts, one by one"
   );
 
-  const start = await kirimBuild({
-    mode: "start",
-    secretHash: secretHash,
-    ttl: 0,
-    permanent: true,
-    totalParts: parts.length,
-    totalSize: vmCode.length
-  });
+  let data = null;
 
-  if (!start.id || !start.token) {
-    throw new Error("build id is missing");
-  }
-
-  for (let i = 0; i < parts.length; i++) {
-    logConsole(
-      "uploading part " + (i + 1) +
-      "/" + parts.length
-    );
-    await kirimBuild({
-      mode: "part",
-      id: start.id,
-      token: start.token,
-      index: i + 1,
-      part: parts[i]
+  try {
+    const start = await kirimBuild({
+      mode: "start",
+      secretHash: secretHash,
+      ttl: 0,
+      permanent: true,
+      totalParts: parts.length,
+      totalSize: vmCode.length
     });
-    parts[i] = "";
-  }
 
-  const data = await kirimBuild({
-    mode: "finish",
-    id: start.id,
-    token: start.token
-  });
+    if (!start.id || !start.token) {
+      throw new Error("build id is missing");
+    }
+
+    for (let i = 0; i < parts.length; i++) {
+      logConsole(
+        "uploading part " + (i + 1) +
+        "/" + parts.length
+      );
+      await kirimBuild({
+        mode: "part",
+        id: start.id,
+        token: start.token,
+        index: i + 1,
+        part: parts[i]
+      });
+      parts[i] = "";
+    }
+
+    data = await kirimBuild({
+      mode: "finish",
+      id: start.id,
+      token: start.token
+    });
+  } catch (e) {
+    if (
+      !e || !e.message ||
+      !e.message.includes("parts ga valid")
+    ) {
+      throw e;
+    }
+
+    if (vmCode.length > 1900000) {
+      throw new Error(
+        "api/build belum keupdate, " +
+        "deploy build terbaru dulu"
+      );
+    }
+
+    logConsole("server lama, fallback legacy upload");
+
+    const legacyJumlah = 4;
+    const legacyUkuran = Math.ceil(
+      vmCode.length / legacyJumlah
+    );
+    const legacyParts = [];
+
+    for (
+      let i = 0;
+      i < vmCode.length;
+      i += legacyUkuran
+    ) {
+      legacyParts.push(
+        vmCode.slice(i, i + legacyUkuran)
+      );
+    }
+
+    data = await kirimBuild({
+      parts: legacyParts,
+      secretHash: secretHash,
+      ttl: 0,
+      permanent: true
+    });
+  }
 
   if (!data.id) {
     throw new Error("build id is missing");
