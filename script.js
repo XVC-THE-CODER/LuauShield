@@ -6826,6 +6826,16 @@ async function buatObfV4(src, pakaiJunk, exeOnly) {
 
 let obfRunning = false;
 
+function animasiUlang(el, nama) {
+  if (!el || !el.classList) {
+    return;
+  }
+
+  el.classList.remove(nama);
+  void el.offsetWidth;
+  el.classList.add(nama);
+}
+
 function logConsole(message, kind) {
   if (!consoleEl) {
     return;
@@ -6859,6 +6869,10 @@ function setObfLoading(loading) {
     buatBtn.setAttribute(
       "aria-busy", loading ? "true" : "false"
     );
+  }
+
+  if (loading) {
+    animasiUlang(buatBtn, "anim-pop");
   }
 
   if (buatLabel) {
@@ -6937,6 +6951,7 @@ function toggleVersion() {
 function pilihVersion(item) {
   version = item.dataset.version;
   versionValue.textContent = version;
+  animasiUlang(versionValue, "anim-pop");
 
   versionItems.forEach(function (x) {
     const aktif = x === item;
@@ -7028,6 +7043,10 @@ function pilihPage(page) {
       pages[key].hidden = key !== page;
     }
 
+    if (key === page) {
+      animasiUlang(pages[key], "anim-masuk");
+    }
+
     if (navs[key]) {
       navs[key].classList.toggle(
         "active", key === page
@@ -7047,6 +7066,7 @@ let themeSekarang = "dark";
 function setTheme(theme) {
   const light = theme === "light";
   themeSekarang = light ? "light" : "dark";
+  animasiUlang(themeToggleBtn, "anim-pop");
 
   if (document.body && document.body.classList) {
     document.body.classList.toggle("light", light);
