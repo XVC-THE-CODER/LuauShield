@@ -1415,257 +1415,6 @@ function identitasObf(versi, code) {
     domainWeb + " )\n\n" + code;
 }
 
-// LuauShield crypto core for v5
-// ChaCha20 + HMAC-SHA256, base91 transport.
-// No hex encoding, no xor masking, no djb2, no LCG, no reversed bytes
-// as protection. Key and secret are 32 raw bytes, nonce is 12 raw bytes.
-
-const LS_ALPHABET91 =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
-  "0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\"";
-
-function lsTeksKeBytes(teks) {
-  return Array.from(new TextEncoder().encode(teks));
-}
-
-function lsBytesKeTeks(bytes) {
-  return new TextDecoder().decode(new Uint8Array(bytes));
-}
-
-function lsRandomBytes(n) {
-  const out = new Uint8Array(n);
-  const c = globalThis.crypto;
-  if (!c || !c.getRandomValues) {
-    throw new Error("crypto.getRandomValues ga ada");
-  }
-  c.getRandomValues(out);
-  return Array.from(out);
-}
-
-function lsBase91Encode(bytes) {
-  let b = 0;
-  let n = 0;
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    b |= bytes[i] << n;
-    n += 8;
-    if (n > 13) {
-      let v = b & 8191;
-      if (v > 88) {
-        b >>= 13;
-        n -= 13;
-      } else {
-        v = b & 16383;
-        b >>= 14;
-        n -= 14;
-      }
-      out += LS_ALPHABET91[v % 91];
-      out += LS_ALPHABET91[Math.floor(v / 91)];
-    }
-  }
-  if (n > 0) {
-    out += LS_ALPHABET91[b % 91];
-    if (n > 7 || b > 90) {
-      out += LS_ALPHABET91[Math.floor(b / 91)];
-    }
-  }
-  return out;
-}
-
-function lsBase91Decode(teks) {
-  const hasil = [];
-  let b = 0;
-  let n = 0;
-  let v = -1;
-  for (let i = 0; i < teks.length; i++) {
-    const c = LS_ALPHABET91.indexOf(teks[i]);
-    if (c < 0) return null;
-    if (v < 0) {
-      v = c;
-    } else {
-      v += c * 91;
-      b |= v << n;
-      n += (v & 8191) > 88 ? 13 : 14;
-      while (n >= 8) {
-        hasil.push(b & 255);
-        b >>= 8;
-        n -= 8;
-      }
-      v = -1;
-    }
-  }
-  if (v >= 0) {
-    hasil.push((b | (v << n)) & 255);
-  }
-  return hasil;
-}
-
-const LS_SHA_K = [
-  1116352408,1899447441,3049323471,3921009573,961987163,1508970993,
-  2453635748,2870763221,3624381080,310598401,607225278,1426881987,
-  1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,
-  264347078,604807628,770255983,1249150122,1555081692,1996064986,
-  2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,
-  113926993,338241895,666307205,773529912,1294757372,1396182291,
-  1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,
-  3259730800,3345764771,3516065817,3600352804,4094571909,275423344,
-  430227734,506948616,659060556,883997877,958139571,1322822218,
-  1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,
-  2428436474,2756734187,3204031479,3329325298
-];
-
-function lsRotr(x, n) {
-  return ((x >>> n) | (x << (32 - n))) >>> 0;
-}
-
-function lsSha256(bytes) {
-  let h0=1779033703,h1=3144134277,h2=1013904242,h3=2773480762;
-  let h4=1359893119,h5=2600822924,h6=528734635,h7=1541459225;
-  const msg = bytes.slice();
-  const bitLenHi = Math.floor(bytes.length / 536870912);
-  const bitLenLo = (bytes.length * 8) >>> 0;
-  msg.push(128);
-  while (msg.length % 64 !== 56) msg.push(0);
-  msg.push((bitLenHi>>>24)&255,(bitLenHi>>>16)&255,(bitLenHi>>>8)&255,bitLenHi&255);
-  msg.push((bitLenLo>>>24)&255,(bitLenLo>>>16)&255,(bitLenLo>>>8)&255,bitLenLo&255);
-  const w = new Array(64);
-  for (let blok = 0; blok < msg.length; blok += 64) {
-    for (let i = 0; i < 16; i++) {
-      const j = blok + i * 4;
-      w[i] = ((msg[j]<<24)|(msg[j+1]<<16)|(msg[j+2]<<8)|msg[j+3]) >>> 0;
-    }
-    for (let i = 16; i < 64; i++) {
-      const s0 = (lsRotr(w[i-15],7) ^ lsRotr(w[i-15],18) ^ (w[i-15]>>>3)) >>> 0;
-      const s1 = (lsRotr(w[i-2],17) ^ lsRotr(w[i-2],19) ^ (w[i-2]>>>10)) >>> 0;
-      w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
-    }
-    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
-    for (let i = 0; i < 64; i++) {
-      const s1 = (lsRotr(e,6) ^ lsRotr(e,11) ^ lsRotr(e,25)) >>> 0;
-      const ch = ((e & f) ^ (~e & g)) >>> 0;
-      const t1 = (h + s1 + ch + LS_SHA_K[i] + w[i]) >>> 0;
-      const s0 = (lsRotr(a,2) ^ lsRotr(a,13) ^ lsRotr(a,22)) >>> 0;
-      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
-      const t2 = (s0 + maj) >>> 0;
-      h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
-    }
-    h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
-    h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
-  }
-  const out = [];
-  [h0,h1,h2,h3,h4,h5,h6,h7].forEach(function (x) {
-    out.push((x>>>24)&255,(x>>>16)&255,(x>>>8)&255,x&255);
-  });
-  return out;
-}
-
-function lsHmac(key, msg) {
-  let k = key.slice();
-  if (k.length > 64) k = lsSha256(k);
-  while (k.length < 64) k.push(0);
-  const ipad = k.map(function (x) { return x ^ 54; });
-  const opad = k.map(function (x) { return x ^ 92; });
-  return lsSha256(opad.concat(lsSha256(ipad.concat(msg))));
-}
-
-function lsRotl(x, n) {
-  return ((x << n) | (x >>> (32 - n))) >>> 0;
-}
-
-function lsChaCha20(key, nonce, counter, bytes) {
-  if (key.length !== 32) throw new Error("key harus 32 byte");
-  if (nonce.length !== 12) throw new Error("nonce harus 12 byte");
-  const constan = lsTeksKeBytes("expand 32-byte k");
-  function kata(arr, i) {
-    return (arr[i] | (arr[i+1]<<8) | (arr[i+2]<<16) | (arr[i+3]<<24)) >>> 0;
-  }
-  const awal = [];
-  for (let i = 0; i < 4; i++) awal.push(kata(constan, i*4));
-  for (let i = 0; i < 8; i++) awal.push(kata(key, i*4));
-  awal.push(counter >>> 0);
-  for (let i = 0; i < 3; i++) awal.push(kata(nonce, i*4));
-  const out = new Array(bytes.length);
-  let pos = 0;
-  let ctr = counter >>> 0;
-  while (pos < bytes.length) {
-    const st = awal.slice();
-    st[12] = ctr;
-    function qr(a,b,c,d) {
-      st[a]=(st[a]+st[b])>>>0; st[d]=lsRotl(st[d]^st[a],16);
-      st[c]=(st[c]+st[d])>>>0; st[b]=lsRotl(st[b]^st[c],12);
-      st[a]=(st[a]+st[b])>>>0; st[d]=lsRotl(st[d]^st[a],8);
-      st[c]=(st[c]+st[d])>>>0; st[b]=lsRotl(st[b]^st[c],7);
-    }
-    for (let r = 0; r < 10; r++) {
-      qr(0,4,8,12); qr(1,5,9,13); qr(2,6,10,14); qr(3,7,11,15);
-      qr(0,5,10,15); qr(1,6,11,12); qr(2,7,8,13); qr(3,4,9,14);
-    }
-    for (let i = 0; i < 16 && pos < bytes.length; i++) {
-      const v = (st[i] + awal[i] + (i === 12 ? ctr - (counter>>>0) : 0)) >>> 0;
-      // st[12] already started from ctr, awal[12] is first counter.
-      const kataOut = i === 12 ? (st[i] + ctr) >>> 0 : v;
-      for (let j = 0; j < 4 && pos < bytes.length; j++) {
-        out[pos] = bytes[pos] ^ ((kataOut >>> (j*8)) & 255);
-        pos++;
-      }
-    }
-    ctr = (ctr + 1) >>> 0;
-  }
-  return out;
-}
-
-function lsTurunKunci(secret, label) {
-  if (secret.length !== 32) throw new Error("secret harus 32 byte");
-  const dasar = lsTeksKeBytes(label).concat([0], secret);
-  return {
-    enc: lsSha256(lsTeksKeBytes("enc").concat([0], dasar)),
-    mac: lsSha256(lsTeksKeBytes("mac").concat([0], dasar))
-  };
-}
-
-function lsSegel(secret, label, plain, nonceTetap) {
-  const kunci = lsTurunKunci(secret, label);
-  const nonce = nonceTetap ? nonceTetap.slice() : lsRandomBytes(12);
-  const cipher = lsChaCha20(kunci.enc, nonce, 0, plain);
-  const tag = lsHmac(kunci.mac,
-    lsTeksKeBytes(label).concat([0], nonce, cipher));
-  return {
-    nonce: lsBase91Encode(nonce),
-    cipher: lsBase91Encode(cipher),
-    tag: lsBase91Encode(tag)
-  };
-}
-
-function lsSamaKonstan(a, b) {
-  if (!a || !b || a.length !== b.length) return false;
-  let beda = 0;
-  for (let i = 0; i < a.length; i++) beda |= a[i] ^ b[i];
-  return beda === 0;
-}
-
-function lsBuka(secret, label, paket) {
-  const kunci = lsTurunKunci(secret, label);
-  const nonce = lsBase91Decode(paket.nonce);
-  const cipher = lsBase91Decode(paket.cipher);
-  const tag = lsBase91Decode(paket.tag);
-  if (!nonce || nonce.length !== 12) return null;
-  if (!cipher || !tag || tag.length !== 32) return null;
-  const tagHitung = lsHmac(kunci.mac,
-    lsTeksKeBytes(label).concat([0], nonce, cipher));
-  if (!lsSamaKonstan(tag, tagHitung)) return null;
-  return lsChaCha20(kunci.enc, nonce, 0, cipher);
-}
-
-function lsProof(secret, pesan) {
-  const kunci = lsSha256(
-    lsTeksKeBytes("proof").concat([0], secret));
-  return lsHmac(kunci, pesan).slice(0, 16).join(".");
-}
-
-function buatCryptoLua() {
-  return "-- LuauShield crypto runtime for v5\n-- ChaCha20 + HMAC-SHA256, base91 transport.\n-- Secret is 32 raw bytes, nonce is 12 raw bytes, tag is 32 raw bytes.\n\nlocal M = {}\n\nlocal band, bor, bxor, bnot, rotr, rotl, shr\n\nif bit32 then\n  band = bit32.band\n  bor = bit32.bor\n  bnot = bit32.bnot\n  rotr = bit32.rrotate\n  rotl = bit32.lrotate\n  shr = bit32.rshift\n  bxor = function(a, b)\n    return bor(a, b) - band(a, b)\n  end\nelse\n  band = function(a, b)\n    local out = 0\n    local bit = 1\n    for _ = 1, 32 do\n      local ab = a % 2\n      local bb = b % 2\n      if ab == 1 and bb == 1 then\n        out = out + bit\n      end\n      a = math.floor(a / 2)\n      b = math.floor(b / 2)\n      bit = bit * 2\n    end\n    return out\n  end\n  bor = function(a, b)\n    return a + b - band(a, b)\n  end\n  bxor = function(a, b)\n    return bor(a, b) - band(a, b)\n  end\n  bnot = function(a)\n    return 4294967295 - a\n  end\n  rotr = function(a, n)\n    return math.floor(a / (2 ^ n)) + (a % (2 ^ n)) * (2 ^ (32 - n))\n  end\n  rotl = function(a, n)\n    return ((a * (2 ^ n)) % 4294967296) + math.floor(a / (2 ^ (32 - n)))\n  end\n  shr = function(a, n)\n    return math.floor(a / (2 ^ n))\n  end\nend\n\nlocal function tambah32(...)\n  local s = 0\n  for i = 1, select(\"#\", ...) do\n    s = (s + select(i, ...)) % 4294967296\n  end\n  return s\nend\n\nlocal SHA_K = {\n  1116352408,1899447441,3049323471,3921009573,961987163,1508970993,\n  2453635748,2870763221,3624381080,310598401,607225278,1426881987,\n  1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,\n  264347078,604807628,770255983,1249150122,1555081692,1996064986,\n  2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,\n  113926993,338241895,666307205,773529912,1294757372,1396182291,\n  1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,\n  3259730800,3345764771,3516065817,3600352804,4094571909,275423344,\n  430227734,506948616,659060556,883997877,958139571,1322822218,\n  1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,\n  2428436474,2756734187,3204031479,3329325298\n}\n\nfunction M.sha256(pesan)\n  local h = {\n    1779033703,3144134277,1013904242,2773480762,\n    1359893119,2600822924,528734635,1541459225\n  }\n  local panjang = #pesan\n  local bitHi = math.floor(panjang / 536870912)\n  local bitLo = (panjang * 8) % 4294967296\n  local msg = pesan .. string.char(128)\n  while (#msg % 64) ~= 56 do\n    msg = msg .. string.char(0)\n  end\n  msg = msg .. string.char(\n    math.floor(bitHi / 16777216) % 256,\n    math.floor(bitHi / 65536) % 256,\n    math.floor(bitHi / 256) % 256,\n    bitHi % 256,\n    math.floor(bitLo / 16777216) % 256,\n    math.floor(bitLo / 65536) % 256,\n    math.floor(bitLo / 256) % 256,\n    bitLo % 256\n  )\n  local w = {}\n  for blok = 1, #msg, 64 do\n    for i = 0, 15 do\n      local j = blok + i * 4\n      w[i + 1] = string.byte(msg, j) * 16777216\n        + string.byte(msg, j + 1) * 65536\n        + string.byte(msg, j + 2) * 256\n        + string.byte(msg, j + 3)\n    end\n    for i = 17, 64 do\n      local x = w[i - 15]\n      local y = w[i - 2]\n      local s0 = bxor(bxor(rotr(x, 7), rotr(x, 18)), shr(x, 3))\n      local s1 = bxor(bxor(rotr(y, 17), rotr(y, 19)), shr(y, 10))\n      w[i] = tambah32(w[i - 16], s0, w[i - 7], s1)\n    end\n    local a,b,c,d,e,f,g,hh = h[1],h[2],h[3],h[4],h[5],h[6],h[7],h[8]\n    for i = 1, 64 do\n      local s1 = bxor(bxor(rotr(e, 6), rotr(e, 11)), rotr(e, 25))\n      local ch = bxor(band(e, f), band(bnot(e), g))\n      local t1 = tambah32(hh, s1, ch, SHA_K[i], w[i])\n      local s0 = bxor(bxor(rotr(a, 2), rotr(a, 13)), rotr(a, 22))\n      local maj = bxor(bxor(band(a, b), band(a, c)), band(b, c))\n      local t2 = tambah32(s0, maj)\n      hh = g; g = f; f = e; e = tambah32(d, t1)\n      d = c; c = b; b = a; a = tambah32(t1, t2)\n    end\n    h[1]=tambah32(h[1],a); h[2]=tambah32(h[2],b)\n    h[3]=tambah32(h[3],c); h[4]=tambah32(h[4],d)\n    h[5]=tambah32(h[5],e); h[6]=tambah32(h[6],f)\n    h[7]=tambah32(h[7],g); h[8]=tambah32(h[8],hh)\n  end\n  local out = {}\n  for i = 1, 8 do\n    local x = h[i]\n    out[#out + 1] = string.char(\n      math.floor(x / 16777216) % 256,\n      math.floor(x / 65536) % 256,\n      math.floor(x / 256) % 256,\n      x % 256\n    )\n  end\n  return table.concat(out)\nend\n\nfunction M.hmac(key, pesan)\n  if #key > 64 then\n    key = M.sha256(key)\n  end\n  if #key < 64 then\n    key = key .. string.rep(string.char(0), 64 - #key)\n  end\n  local ipad = {}\n  local opad = {}\n  for i = 1, 64 do\n    local b = string.byte(key, i)\n    ipad[i] = string.char(bxor(b, 54))\n    opad[i] = string.char(bxor(b, 92))\n  end\n  return M.sha256(\n    table.concat(opad) .. M.sha256(table.concat(ipad) .. pesan)\n  )\nend\n\nlocal function kataLE(s, i)\n  return string.byte(s, i)\n    + string.byte(s, i + 1) * 256\n    + string.byte(s, i + 2) * 65536\n    + string.byte(s, i + 3) * 16777216\nend\n\nfunction M.chacha20(key, nonce, counter, data)\n  if #key ~= 32 or #nonce ~= 12 then\n    return nil\n  end\n  local constan = \"expand 32-byte k\"\n  local awal = {}\n  for i = 0, 3 do awal[i + 1] = kataLE(constan, i * 4 + 1) end\n  for i = 0, 7 do awal[i + 5] = kataLE(key, i * 4 + 1) end\n  awal[13] = counter % 4294967296\n  for i = 0, 2 do awal[i + 14] = kataLE(nonce, i * 4 + 1) end\n  local out = {}\n  local pos = 1\n  local ctr = awal[13]\n  while pos <= #data do\n    local st = {}\n    for i = 1, 16 do st[i] = awal[i] end\n    st[13] = ctr\n    local function qr(a, b, c, d)\n      st[a] = tambah32(st[a], st[b]); st[d] = rotl(bxor(st[d], st[a]), 16)\n      st[c] = tambah32(st[c], st[d]); st[b] = rotl(bxor(st[b], st[c]), 12)\n      st[a] = tambah32(st[a], st[b]); st[d] = rotl(bxor(st[d], st[a]), 8)\n      st[c] = tambah32(st[c], st[d]); st[b] = rotl(bxor(st[b], st[c]), 7)\n    end\n    for _ = 1, 10 do\n      qr(1,5,9,13); qr(2,6,10,14); qr(3,7,11,15); qr(4,8,12,16)\n      qr(1,6,11,16); qr(2,7,12,13); qr(3,8,9,14); qr(4,5,10,15)\n    end\n    for i = 1, 16 do\n      local awalKata = (i == 13) and ctr or awal[i]\n      local v = tambah32(st[i], awalKata)\n      for j = 0, 3 do\n        if pos > #data then break end\n        local ks = math.floor(v / (256 ^ j)) % 256\n        out[#out + 1] = string.char(bxor(string.byte(data, pos), ks))\n        pos = pos + 1\n      end\n    end\n    ctr = (ctr + 1) % 4294967296\n  end\n  return table.concat(out)\nend\n\nlocal ALPHABET91 =\n  \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\" ..\n  \"0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\\\"\"\n\nlocal PETA91 = {}\nfor i = 1, #ALPHABET91 do\n  PETA91[string.byte(ALPHABET91, i)] = i - 1\nend\n\nfunction M.base91Encode(data)\n  local out = {}\n  local b = 0\n  local n = 0\n  for i = 1, #data do\n    b = b + string.byte(data, i) * (2 ^ n)\n    n = n + 8\n    if n > 13 then\n      local v = b % 8192\n      if v > 88 then\n        b = math.floor(b / 8192)\n        n = n - 13\n      else\n        v = b % 16384\n        b = math.floor(b / 16384)\n        n = n - 14\n      end\n      out[#out + 1] = string.sub(ALPHABET91, (v % 91) + 1, (v % 91) + 1)\n      local q = math.floor(v / 91)\n      out[#out + 1] = string.sub(ALPHABET91, q + 1, q + 1)\n    end\n  end\n  if n > 0 then\n    local r = b % 91\n    out[#out + 1] = string.sub(ALPHABET91, r + 1, r + 1)\n    if n > 7 or b > 90 then\n      local q = math.floor(b / 91)\n      out[#out + 1] = string.sub(ALPHABET91, q + 1, q + 1)\n    end\n  end\n  return table.concat(out)\nend\n\nfunction M.base91Decode(teks)\n  local out = {}\n  local b = 0\n  local n = 0\n  local v = -1\n  for i = 1, #teks do\n    local c = PETA91[string.byte(teks, i)]\n    if c == nil then\n      return nil\n    end\n    if v < 0 then\n      v = c\n    else\n      v = v + c * 91\n      b = b + v * (2 ^ n)\n      if (v % 8192) > 88 then\n        n = n + 13\n      else\n        n = n + 14\n      end\n      while n >= 8 do\n        out[#out + 1] = string.char(b % 256)\n        b = math.floor(b / 256)\n        n = n - 8\n      end\n      v = -1\n    end\n  end\n  if v >= 0 then\n    out[#out + 1] = string.char((b + v * (2 ^ n)) % 256)\n  end\n  return table.concat(out)\nend\n\nlocal function turunKunci(secret, label)\n  local dasar = label .. string.char(0) .. secret\n  return M.sha256(\"enc\" .. string.char(0) .. dasar),\n         M.sha256(\"mac\" .. string.char(0) .. dasar)\nend\n\nfunction M.buka(secret, label, nonce91, cipher91, tag91)\n  if type(secret) ~= \"string\" or #secret ~= 32 then\n    return nil\n  end\n  local nonce = M.base91Decode(nonce91)\n  local cipher = M.base91Decode(cipher91)\n  local tag = M.base91Decode(tag91)\n  if not nonce or #nonce ~= 12 then return nil end\n  if not cipher or not tag or #tag ~= 32 then return nil end\n  local encKey, macKey = turunKunci(secret, label)\n  local tagHitung = M.hmac(macKey, label .. string.char(0) .. nonce .. cipher)\n  local beda = 0\n  for i = 1, 32 do\n    beda = bor(beda, bxor(string.byte(tag, i), string.byte(tagHitung, i)))\n  end\n  if beda ~= 0 then\n    return nil\n  end\n  return M.chacha20(encKey, nonce, 0, cipher)\nend\n\nfunction M.proof(secret, pesan)\n  local key = M.sha256(\"proof\" .. string.char(0) .. secret)\n  local mac = M.hmac(key, pesan)\n  local bagian = {}\n  for i = 1, 16 do\n    bagian[i] = tostring(string.byte(mac, i))\n  end\n  return table.concat(bagian, \".\")\nend\n\nreturn M\n";
-}
-
 function buatObfV1(src, pakaiJunk, stateArg, opsi) {
   const native = ekstrakMacro(src);
 
@@ -1687,108 +1436,395 @@ function buatObfV1(src, pakaiJunk, stateArg, opsi) {
   const bytesSiap = pakaiCompress ?
     compressLZ(Array.from(bytes)) :
     Array.from(bytes);
-  const secret = lsRandomBytes(32);
-  const label = "ls-v1";
-  const paket = lsSegel(secret, label, bytesSiap);
-  const cek = lsBuka(secret, label, paket);
-
-  if (!cek || cek.length !== bytesSiap.length ||
-      cek.some(function (b, i) { return b !== bytesSiap[i]; })) {
-    throw new Error("obfuscation test failed");
-  }
-
-  function potong(teks) {
-    const bagian = [];
-
-    for (let i = 0; i < teks.length; i += 48) {
-      bagian.push(luaLong(teks.slice(i, i + 48)));
-    }
-
-    if (bagian.length === 0) {
-      bagian.push(luaLong(""));
-    }
-
-    return "table.concat({" + bagian.join(",") + "})";
-  }
-
+  const reversed = bytesSiap.slice().reverse();
   const namaState = {
     n: 0,
     pakai: new Set()
   };
+  const encRaw = encodeBase91(reversed);
+  let enc = encRaw;
+
+  if (pakaiJunk &&
+      !(opsi && opsi.quoteMix === false)) {
+    let mixed = "";
+    let i = 0;
+
+    while (i < encRaw.length) {
+      const ambil = acak(6, 12);
+
+      mixed += encRaw.slice(i, i + ambil);
+      i += ambil;
+
+      if (i < encRaw.length) {
+        mixed += "'";
+      }
+    }
+
+    enc = mixed;
+  }
+
+  const usedList = alphabet91.split("").filter(
+    function (ch) {
+      return encRaw.includes(ch);
+    }
+  );
+
+  for (let i = usedList.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = usedList[i];
+
+    usedList[i] = usedList[j];
+    usedList[j] = tmp;
+  }
+
+  const hurufChunks = [];
+  let posHuruf = 0;
+
+  while (posHuruf < usedList.length) {
+    const ambilHuruf = acak(1, 3);
+
+    hurufChunks.push(
+      usedList.slice(posHuruf, posHuruf + ambilHuruf).join("")
+    );
+    posHuruf += ambilHuruf;
+  }
+
+  const usedAlphabet = hurufChunks.join(", ");
+  const usedIndex = usedList.map(
+    function (ch) {
+      return alphabet91.indexOf(ch) + 1;
+    }
+  );
+  const kunciIndex = acak(0x40, 0xff);
+  const usedIndexEnc = usedIndex.map(function (n) {
+    return n ^ kunciIndex;
+  });
+
+  const xor = buatXor(namaState);
+  const vXor = xor.nama;
+  const vData  = namaBaru(namaState);
+  const vHuruf = namaBaru(namaState);
+  const vIndex = namaBaru(namaState);
+  const vOut   = namaBaru(namaState);
+  const vDataProxy1  = namaBaru(namaState);
+  const vDataProxy2  = namaBaru(namaState);
+  const vHurufProxy1 = namaBaru(namaState);
+  const vHurufProxy2 = namaBaru(namaState);
+  const vIndexProxy1 = namaBaru(namaState);
+  const vIndexProxy2 = namaBaru(namaState);
+  const vOutProxy1   = namaBaru(namaState);
+  const vOutProxy2   = namaBaru(namaState);
+  const vHurufClean  = namaBaru(namaState);
+  const vClean  = namaBaru(namaState);
+  const vPos    = namaBaru(namaState);
+  const vText   = namaBaru(namaState);
+  const vEnv    = namaBaru(namaState);
+  const vFn     = namaBaru(namaState);
+  const vGen    = namaBaru(namaState);
+  const vRun    = namaBaru(namaState);
+  const vArgs   = namaBaru(namaState);
+  const vRet    = namaBaru(namaState);
+
+  const blokData = [
+    vData + "=" + luaLong(enc),
+    vHuruf + "=" + luaLong(usedAlphabet),
+    vIndex + "={" + usedIndexEnc.join(",") + "}",
+    "for " + vPos + "=1,#" + vIndex + " do " +
+      vIndex + "[" + vPos + "]=" + vXor + "(" +
+      vIndex + "[" + vPos + "]," + kunciIndex +
+      ") end",
+    vOut + "={}"
+  ].join(";");
+
+  const blokProxy = [
+    vDataProxy1 + "=" + vData,
+    vDataProxy2 + "=" + vDataProxy1,
+    vHurufProxy1 + "=" + vHuruf,
+    vHurufProxy2 + "=" + vHurufProxy1,
+    vIndexProxy1 + "=" + vIndex,
+    vIndexProxy2 + "=" + vIndexProxy1,
+    vOutProxy1 + "=" + vOut,
+    vOutProxy2 + "=" + vOutProxy1,
+    vHurufClean + "=string.gsub(" +
+      vHurufProxy2 + ",[[, ]],[[]])",
+    vClean + "=[[]]",
+    vText + "=[[]]"
+  ].join(";");
+
+  const skalaJunk =
+    (opsi && opsi.junkSkala) || bytes.length;
+  const jumlahJunk = (opsi &&
+      Number.isInteger(opsi.junkCount))
+    ? opsi.junkCount
+    : (opsi && opsi.junkSkala)
+      ? jumlahJunkSkala(skalaJunk, 8, 6144, 120)
+      : jumlahJunkSkala(bytes.length, 8, 2048, 40);
+  const grupJunk = [];
+
+  if (pakaiJunk) {
+    const vJunk = namaBaru(namaState);
+    const junkList = buatJunkFuse(
+      namaState, vXor, jumlahJunk,
+      Math.min(
+        (opsi && opsi.junkSkalaCap) || skalaJunk,
+        16384
+      )
+    );
+
+    junkList[0] =
+      "local " + vJunk + "=string.gsub(" +
+      luaLong(teksAcak(48)) +
+      "," + luaLong("[aeiou]") + ",[[]]);" +
+      junkList[0];
+
+    for (let i = 0; i < junkList.length; i += 3) {
+      grupJunk.push(
+        junkList.slice(i, i + 3).join(";")
+      );
+    }
+  }
+
+  const vAcc  = namaBaru(namaState);
+  const vBits = namaBaru(namaState);
+  const vA    = namaBaru(namaState);
+  const vB    = namaBaru(namaState);
+  const vVal  = namaBaru(namaState);
+  const vLow  = namaBaru(namaState);
+  const vMap  = namaBaru(namaState);
+  const vTabelChar = namaBaru(namaState);
+  const vPow  = namaBaru(namaState);
+
+  const blokCleanInit =
+    vClean + "=string.gsub(" + vDataProxy2 +
+    ",[[']],[[]]);" +
+    vMap + "={};" +
+    "for " + vPos + "=1,#" + vHurufClean +
+    " do " + vMap + "[string.byte(" +
+    vHurufClean + "," + vPos + ")]=" +
+    vIndexProxy2 + "[" + vPos + "]-1 end;" +
+    vTabelChar + "={};" +
+    "for " + vPos + "=0,255 do " +
+    vTabelChar + "[" + vPos + "]=string.char(" +
+    vPos + ") end;" +
+    vPow + "={1,2,4,8,16,32,64,128,256,512," +
+    "1024,2048,4096,8192,16384};" +
+    vAcc + "=0;" +
+    vBits + "=0;" +
+    vPos + "=1;" +
+    vOutProxy2 + "={};" +
+    vText + "=[[]]";
+
+  const blokPair =
+    "local " + vA + "," + vB +
+    "=string.byte(" + vClean + "," +
+    vPos + "," + vPos + "+1);" +
+    vA + "=" + vMap + "[" + vA + "];" +
+    "if " + vB + " then " +
+    vB + "=" + vMap + "[" + vB + "];" +
+    "local " + vVal + "=" + vA + "+" + vB +
+    "*91;" +
+    "local " + vLow + "=" + vVal + "%8192;" +
+    vAcc + "=" + vAcc + "+" + vVal +
+    "*" + vPow + "[" + vBits + "+1];" +
+    "if " + vLow + ">88 then " +
+    vBits + "=" + vBits + "+13 " +
+    "else " + vBits + "=" + vBits + "+14 end;" +
+    "while " + vBits + ">=8 do " +
+    vOutProxy2 + "[#" + vOutProxy2 +
+    "+1]=" + vTabelChar + "[" + vAcc +
+    "%256];" +
+    vAcc + "=math.floor(" + vAcc + "/256);" +
+    vBits + "=" + vBits + "-8 end " +
+    "else " +
+    vAcc + "=" + vAcc + "+" + vA +
+    "*" + vPow + "[" + vBits + "+1];" +
+    vBits + "=" + vBits + "+7;" +
+    "if " + vBits + ">=8 then " +
+    vOutProxy2 + "[#" + vOutProxy2 +
+    "+1]=" + vTabelChar + "[" + vAcc +
+    "%256] end " +
+    "end;" +
+    vPos + "=" + vPos + "+2";
+
   const decompV1 = pakaiCompress ?
     buatDecompressLZ(namaState) : null;
+  const blokReverse =
+    vText + "=string.reverse(table.concat(" +
+    vOutProxy2 + "));" +
+    (pakaiCompress ?
+      vText + "=" + decompV1.nama + "(" +
+      vText + ");" : "") +
+    "if #" + vText + "==0 and #" + vClean +
+    ">0 then " + vText + "=" + vText + " end";
+
+  const blokTranslate =
+    blokCleanInit + ";" +
+    "while " + vPos + "<=#" + vClean +
+    " do " + blokPair + " end;" +
+    blokReverse;
+
+  const vGenEnv = namaBaru(namaState);
+  const vErr    = namaBaru(namaState);
+  const vStateArg = namaBaru(namaState);
+  const vLs0 = namaBaru(namaState);
+  const vSc0 = namaBaru(namaState);
+  const vTc0 = namaBaru(namaState);
+  const vDecoy = namaBaru(namaState);
+  const vTranslateFn = namaBaru(namaState);
+  const blokTranslateDef =
+    vTranslateFn + "=function() " +
+    blokTranslate + " end";
+
+  const blokEnv =
+    vEnv + "=getfenv and getfenv();" +
+    vFn + "=" + vEnv + " and (" +
+    vEnv + "[string.char(" +
+    angka([108, 111, 97, 100, 115, 116, 114, 105, 110, 103]) +
+    ")] or " +
+    vEnv + "[string.char(" +
+    angka([108, 111, 97, 100]) +
+    ")]);" +
+    vGen + "=(" + vEnv + " and " +
+    vEnv + "[string.char(" +
+    angka([103, 101, 116, 103, 101, 110, 118]) +
+    ")]) or getgenv;" +
+    "if " + vGen + " then " +
+    "local " + vGenEnv + "=" + vGen + "();" +
+    vFn + "=" + vFn + " or " +
+    vGenEnv + "[string.char(" +
+    angka([108, 111, 97, 100, 115, 116, 114, 105, 110, 103]) +
+    ")] or " +
+    vGenEnv + "[string.char(" +
+    angka([108, 111, 97, 100]) +
+    ")] end;" +
+    vFn + "=" + vFn + " or load;" +
+    "loadstring=loadstring or " + vFn;
+
+  const blokAntiHookAwal =
+    vLs0 + "=loadstring or load;" +
+    vSc0 + "=string.char;" +
+    vTc0 + "=table.concat;" +
+    "if islclosure and " + vLs0 + " and " +
+    "islclosure(" + vLs0 + ") then " +
+    kodeWarn("anti hook") + ";return 0 end";
+
+  const blokAntiHookAkhir =
+    "if string.char~=" + vSc0 + " or " +
+    "table.concat~=" + vTc0 + " then " +
+    kodeWarn("anti hook") + ";return 0 end;" +
+    "if islclosure and " + vFn + " and " +
+    "islclosure(" + vFn + ") then " +
+    kodeWarn("anti hook") + ";return 0 end";
+
+  const blokDecoy =
+    "local " + vDecoy + "=" + vFn + "(" +
+    luaLong(
+      "local a=731;local b=a*3;" +
+      "local c={x=b,y=a};return c"
+    ) + ");" +
+    "if " + vDecoy + " then pcall(" +
+    vDecoy + ") end";
+
+  const blokLoad =
+    "if not " + vFn + " then " +
+    kodeWarn("v1 loadstring ga ada") +
+    ";return 0 end;" +
+    blokDecoy + ";" +
+    vRun + "," + vErr + "=" + vFn +
+    "(" + vText + ");" +
+    "if not " + vRun + " then " +
+    kodeWarnErr("v1 load", vErr) +
+    ";return 0 end";
+
+  const blokRun = stateArg ?
+    vRet + "=table.pack(" + vRun + "(" +
+    vStateArg + ",(table.unpack or unpack)(" +
+    vArgs + ",1," + vArgs + ".n)))" :
+    vRet + "=table.pack(" + vRun +
+    "((table.unpack or unpack)(" +
+    vArgs + ",1," + vArgs + ".n)))";
+
   const parts = [];
 
-  parts.push("local lsArgs=table.pack(...)");
+  parts.push(xor.code);
+  parts.push("local " + vArgs + "=table.pack(...)");
 
   if (stateArg) {
     parts.push(
-      "local lsState=lsArgs[1];" +
-      "table.remove(lsArgs,1);" +
-      "lsArgs.n=lsArgs.n-1"
+      "local " + vStateArg + "=" + vArgs + "[1];" +
+      "table.remove(" + vArgs + ",1);" +
+      vArgs + ".n=" + vArgs + ".n-1"
     );
   }
+  parts.push(
+    "local " + [
+      vData, vHuruf, vIndex, vOut,
+      vDataProxy1, vDataProxy2,
+      vHurufProxy1, vHurufProxy2
+    ].join(",")
+  );
+  parts.push(
+    "local " + [
+      vIndexProxy1, vIndexProxy2,
+      vOutProxy1, vOutProxy2,
+      vHurufClean, vClean, vPos, vText
+    ].join(",")
+  );
+  parts.push(
+    "local " + [
+      vEnv, vFn, vGen, vRun, vRet, vAcc, vBits, vErr,
+      vLs0, vSc0, vTc0, vMap, vTabelChar, vPow,
+      vTranslateFn
+    ].join(",")
+  );
+  const blokList = [];
+  const tengahJunk = Math.ceil(grupJunk.length / 2);
 
-  parts.push(
-    "local lsCrypto=(function() " +
-    buatCryptoLua() +
-    " end)()"
+  grupJunk.slice(0, tengahJunk).forEach(
+    function (grup) {
+      blokList.push(grup);
+    }
   );
-  parts.push(
-    "local lsSecret=lsCrypto.base91Decode(" +
-    potong(lsBase91Encode(secret)) + ")"
-  );
-  parts.push(
-    "local lsPlain=lsCrypto.buka(lsSecret," +
-    luaLong(label) + "," +
-    potong(paket.nonce) + "," +
-    potong(paket.cipher) + "," +
-    potong(paket.tag) + ")"
-  );
-  parts.push(
-    "if not lsPlain then " +
-    kodeWarn("v1 load") +
-    ";return 0 end"
-  );
+  blokList.push(blokData);
+  blokList.push(blokProxy);
 
+  blokList.push(blokAntiHookAwal);
+  blokList.push(vTranslateFn + "()");
+  blokList.push(blokEnv);
+  blokList.push(blokAntiHookAkhir);
+  blokList.push(blokLoad);
+  blokList.push(blokRun);
+
+  grupJunk.slice(tengahJunk).forEach(
+    function (grup) {
+      blokList.push(grup);
+    }
+  );
   if (pakaiCompress) {
-    parts.push("local " + decompV1.nama);
+    parts.push(
+      "local " + decompV1.nama
+    );
     parts.push(decompV1.code);
-    parts.push(
-      "lsPlain=" + decompV1.nama + "(lsPlain)"
-    );
   }
 
-  parts.push("local lsFn=loadstring or load");
+  parts.push(blokTranslateDef);
+  parts.push(buatCFF(
+    namaState, vXor, blokList, bytes.length
+  ));
   parts.push(
-    "if not lsFn then " +
-    kodeWarn("v1 loadstring ga ada") +
-    ";return 0 end"
+    "if " + vRet + " then return " +
+    "(table.unpack or unpack)(" +
+    vRet + ",1," + vRet + ".n) end"
   );
-  parts.push("local lsRun,lsErr=lsFn(lsPlain)");
-  parts.push(
-    "if not lsRun then " +
-    kodeWarnErr("v1 load", "lsErr") +
-    ";return 0 end"
-  );
+  parts.push("return nil");
 
-  if (stateArg) {
-    parts.push(
-      "local lsRet=table.pack(lsRun(lsState," +
-      "(table.unpack or unpack)(lsArgs,1,lsArgs.n)))"
-    );
-  } else {
-    parts.push(
-      "local lsRet=table.pack(lsRun(" +
-      "(table.unpack or unpack)(lsArgs,1,lsArgs.n)))"
-    );
+  const code = ubahNumberHex(parts.join(";") + ";");
+
+  if (!testObfV1(src, enc, code, pakaiCompress)) {
+    throw new Error("obfuscation test failed");
   }
 
-  parts.push(
-    "return (table.unpack or unpack)(lsRet,1,lsRet.n)"
-  );
-
-  return parts.join(";") + ";";
+  return code;
 }
 
 function hashTeks(s) {
@@ -8880,5 +8916,3 @@ try {
 
 setTheme(themeAwal === "light" ? "light" : "dark");
 pilihPage("home");
-
-    
