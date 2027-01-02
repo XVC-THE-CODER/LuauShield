@@ -1410,6 +1410,8 @@ function buatDecompressLZ(namaState) {
 }
 
 function identitasObf(versi, code) {
+  code = bungkusBarisBentukLuraph(code);
+
   if (versi === "v5") {
     return "-- This code was obfuscated by " +
       "LuauShield v5 [https://" + domainWeb +
@@ -1518,7 +1520,7 @@ function handlerBentukLuraph() {
     ";end;end";
 }
 
-function bungkusBarisBentukLuraph(code) {
+function bungkusBarisBentukLuraph(code, lebar) {
   let out = "";
   let panjang = 0;
   let i = 0;
@@ -1536,6 +1538,12 @@ function bungkusBarisBentukLuraph(code) {
     const longAwal = sisa.match(/^--\[(=*)\[|^\[(=*)\[/);
 
     if (longAwal) {
+      if (panjang >= Math.max(40, (lebar || 100) - 36) &&
+          !sisa.startsWith("--")) {
+        out += "\n";
+        panjang = 0;
+      }
+
       const eq = longAwal[1] !== undefined ?
         longAwal[1] : longAwal[2];
       const tutup = "]" + eq + "]";
@@ -1545,7 +1553,7 @@ function bungkusBarisBentukLuraph(code) {
       let isi = akhir < 0 ? "" :
         code.slice(i + longAwal[0].length, akhir);
 
-      if (!isKomen && isi.length > 128) {
+      if (!isKomen && isi.length > 96) {
         if (isi.startsWith("\r\n")) {
           isi = isi.slice(2);
         } else if (isi.startsWith("\n") ||
@@ -1557,7 +1565,7 @@ function bungkusBarisBentukLuraph(code) {
         let pos = 0;
 
         while (pos < isi.length) {
-          let ambil = Math.min(112, isi.length - pos);
+          let ambil = Math.min(64, isi.length - pos);
           const kode = isi.charCodeAt(pos + ambil - 1);
 
           if (ambil > 1 && kode >= 0xd800 &&
@@ -1591,6 +1599,11 @@ function bungkusBarisBentukLuraph(code) {
     const ch = code[i];
 
     if (ch === "\"" || ch === "'") {
+      if (panjang >= Math.max(40, (lebar || 100) - 36)) {
+        out += "\n";
+        panjang = 0;
+      }
+
       let j = i + 1;
 
       while (j < code.length) {
@@ -1604,7 +1617,77 @@ function bungkusBarisBentukLuraph(code) {
         }
       }
 
-      tambah(code.slice(i, j));
+      const isiKutip = code.slice(i + 1, j - 1);
+
+      if (isiKutip.length > 96) {
+        const potongan = [];
+        let kini = "";
+        let k = 0;
+
+        while (k < isiKutip.length) {
+          let unit = isiKutip[k];
+
+          if (unit === "\\") {
+            let m = k + 1;
+            const sesudah = isiKutip[m] || "";
+
+            if (/[0-9]/.test(sesudah)) {
+              while (m < isiKutip.length &&
+                     m < k + 4 &&
+                     /[0-9]/.test(isiKutip[m])) {
+                m += 1;
+              }
+            } else if (sesudah === "x") {
+              m = Math.min(isiKutip.length, m + 3);
+            } else if (sesudah === "u" &&
+                isiKutip[m + 1] === "{") {
+              const tutup = isiKutip.indexOf("}", m);
+              m = tutup < 0 ? isiKutip.length : tutup + 1;
+            } else if (sesudah === "z") {
+              m += 1;
+
+              while (m < isiKutip.length &&
+                     /\s/.test(isiKutip[m])) {
+                m += 1;
+              }
+            } else {
+              m = Math.min(isiKutip.length, m + 1);
+            }
+
+            unit = isiKutip.slice(k, m);
+            k = m;
+          } else {
+            const kode = isiKutip.charCodeAt(k);
+
+            if (kode >= 0xd800 && kode <= 0xdbff &&
+                k + 1 < isiKutip.length) {
+              unit = isiKutip.slice(k, k + 2);
+              k += 2;
+            } else {
+              k += 1;
+            }
+          }
+
+          if (kini.length + unit.length > 64 && kini) {
+            potongan.push(ch + kini + ch);
+            kini = "";
+          }
+
+          kini += unit;
+        }
+
+        if (kini) {
+          potongan.push(ch + kini + ch);
+        }
+
+        tambah(
+          "(table.concat({" +
+          potongan.join(",\n") + "}))"
+        );
+      } else {
+        tambah(code.slice(i, j));
+      }
+
       i = j;
       continue;
     }
@@ -1612,8 +1695,25 @@ function bungkusBarisBentukLuraph(code) {
     tambah(ch);
     i += 1;
 
-    if (panjang >= 148 &&
-        (ch === ";" || ch === "," || ch === " ")) {
+    const sebelum = code[i - 2] || "";
+    const sesudah = code[i] || "";
+    const bisaWrap =
+      ch === ";" || ch === "," || ch === " " ||
+      ch === ")" || ch === "}" ||
+      ch === "(" || ch === "{" ||
+      (ch === "." && sebelum === "." &&
+        sesudah !== ".") ||
+      (ch === "=" && sesudah !== "=") ||
+      ch === "+" || ch === "*" || ch === "%" ||
+      ch === "^" || ch === "#" ||
+      (ch === "/" && sesudah !== "/") ||
+      (ch === "<" && sesudah !== "=" &&
+        sesudah !== "<") ||
+      (ch === ">" && sesudah !== "=" &&
+        sesudah !== ">");
+
+    if (panjang >= (lebar || 100) &&
+        sesudah !== "\n" && bisaWrap) {
       out += "\n";
       panjang = 0;
     }
