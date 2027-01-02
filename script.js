@@ -359,7 +359,7 @@ function buatCFF(namaState, vXor, blokList, skala) {
     vState + "=" + vNext + " end";
 }
 
-function buatCFFOri(namaState, vXor, blokList, skala) {
+function buatCFFOri(namaState, vXor, blokList, skala, ringan) {
   const vState  = namaBaru(namaState);
   const vStateB = namaBaru(namaState);
   const vJunk   = namaBaru(namaState);
@@ -414,7 +414,7 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
 
   const sequence = [];
   const peta = [];
-  let sisaJunkOri = Math.min(
+  let sisaJunkOri = ringan ? 0 : Math.min(
     20, Math.floor((skala || 0) / 8192)
   );
 
@@ -425,7 +425,7 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
       ulang: typeof item === "string" ? null : item.ulang
     });
 
-    if (i + 1 < blokList.length) {
+    if (!ringan && i + 1 < blokList.length) {
       if ((i + 1) % 2 === 0) {
         sequence.push({
           code: kodeJunkOri(),
@@ -447,7 +447,7 @@ function buatCFFOri(namaState, vXor, blokList, skala) {
   const idsB = sequence.map(function () {
     return idBaru();
   });
-  const fakeCount = 4 + Math.min(
+  const fakeCount = ringan ? 2 : 4 + Math.min(
     25,
     blokList.length + Math.floor((skala || 0) / 4096)
   );
@@ -978,14 +978,11 @@ function buatJunkFuse(namaState, vXor, jumlah, skala) {
       const vA = namaBaru(namaState);
       const vB = namaBaru(namaState);
       const vC = namaBaru(namaState);
-      const cabang = 4 + Math.min(
-        8, Math.floor(putaran / 8)
+      const vDone = namaBaru(namaState);
+      const cabang = 3 + Math.min(
+        3, Math.floor(putaran / 16)
       );
-      let kode = "do local " + vA + "=" +
-        acak(10, 9999) + ";" +
-        "local " + vB + "=" +
-        xorAngka(vXor, acak(10, 999)) + ";" +
-        "local " + vC + "=0;";
+      const blokCabang = [];
 
       for (let i = 0; i < cabang; i++) {
         const prima = [3, 5, 7, 11, 13, 17, 19, 23][
@@ -1005,27 +1002,38 @@ function buatJunkFuse(namaState, vXor, jumlah, skala) {
           " else " + vB + "=" + vB +
           "-" + acak(1, 50) + " end";
 
-        if (i === 0) {
-          kode += "if " + vA + "%" + prima +
-            "==" + sisa + " then " + isi;
-        } else {
-          kode += " elseif " + vA + "%" + prima +
-            "==" + sisa + " then " + isi;
-        }
+        blokCabang.push(
+          "if " + vDone + "==0 and " + vA + "%" +
+          prima + "==" + sisa + " then " + isi +
+          ";" + vDone + "=1 end"
+        );
       }
 
-      kode += " else " + vB + "=(" + vB + "*" +
+      blokCabang.push(
+        "if " + vDone + "==0 then " +
+        vB + "=(" + vB + "*" +
         acak(3, 17) + "+" + vC + ")%997;" +
         "if " + vB + ">900 then " + vB + "=" +
         vB + "-100 elseif " + vB + "<0 then " +
         vB + "=" + vB + "+997 else " + vC +
-        "=" + vC + "+1 end end;" +
+        "=" + vC + "+1 end;" +
+        vDone + "=1 end"
+      );
+      blokCabang.push(
         "if " + vB + "==12345 then " + vB +
         "=0 elseif " + vC + "==54321 then " +
         vC + "=0 else " + vA + "=" + vA +
-        "+1 end end";
+        "+1 end"
+      );
 
-      return kode;
+      return "do local " + vA + "=" +
+        acak(10, 9999) + ";" +
+        "local " + vB + "=" +
+        xorAngka(vXor, acak(10, 999)) + ";" +
+        "local " + vC + "=0;" +
+        "local " + vDone + "=0;" +
+        buatCFFOri(namaState, vXor, blokCabang, 0, true) +
+        " end";
     }
 
     if (jenis === 16) {
@@ -1920,15 +1928,14 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       "if type(" + vAccess +
       ".key)~=[[number]] then return " +
       vRem + "(902) end;" +
-      vAccess + ".used=true;" +
-      vGenAccess + "[ " +
-      luaLong(guardian.keyName) + " ]=nil" :
+      vAccess + ".used=true" :
       vHash + "=" + vHash,
     vSeed + "=" + vXor + "(" +
       share1 + "*65536+" + share2 + "," + share3 + ")",
     guardian ?
       vSeed + "=" + vXor + "(" + vSeed + "," +
-      vAccess + ".key)" : vHash + "=" + vHash,
+      vAccess + ".key);" + vAccess + ".key=nil" :
+      vHash + "=" + vHash,
     vSeed + "=(" + vSeed + "+" + vHash +
       ")%4294967296",
     vState + "=" + vSeed,
@@ -1982,8 +1989,22 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     keyHash = (keyHash * 33 + byte) % 4294967296;
   });
 
+  let centHash = 5381;
+
+  [opEnc, aEnc, bEnc, nEnc].forEach(function (list) {
+    list.forEach(function (n) {
+      centHash = (centHash * 131 + (n % 1000003) +
+        (centHash % 251)) % 4294967296;
+    });
+  });
+  chunkEnc.forEach(function (chunk) {
+    centHash = (centHash * 131 + chunk.length +
+      (centHash % 251)) % 4294967296;
+  });
+
   const tamperShareA = randomSeed();
   const tamperShareB = randomSeed();
+  const tamperShareC = randomSeed();
   const streamExpected = (key[0] * 37 + key[1]) % 256;
 
   const blokAntiTamperAwal = antiTamper ?
@@ -2007,6 +2028,48 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     ((arrayHash ^ tamperShareA) >>> 0) + "," +
     tamperShareA + ") then return " + vRem +
     "(716) end;" +
+    vTamper + "=5381;" +
+    "for " + vI + "=1,#" + vOp + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vOp +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vA + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vA +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vB + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vB +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vN + " do " +
+    vTamper + "=(" + vTamper + "*131+" + vN +
+    "[" + vI + "]%1000003+" + vTamper +
+    "%251)%4294967296 end;" +
+    "for " + vI + "=1,#" + vChunk + " do " +
+    vTamper + "=(" + vTamper + "*131+#" + vChunk +
+    "[" + vI + "]+" + vTamper +
+    "%251)%4294967296 end;" +
+    "if " + vTamper + "~=" + vXor + "(" +
+    ((centHash ^ tamperShareC) >>> 0) + "," +
+    tamperShareC + ") then return " + vRem +
+    "(716) end;" +
+    vTamper + "=" + acak(1000, 99999) + ";" +
+    "if (" + vTamper + "*" + vTamper + "+" +
+    vTamper + ")%2~=0 then return " + vRem +
+    "(716) end;" +
+    "if type(setmetatable)~=[[function]] or " +
+    "type(getmetatable)~=[[function]] then " +
+    "return " + vRem + "(716) end;" +
+    "local " + vTamperInfo +
+    "=setmetatable({},{__index=function() " +
+    "return 7 end});" +
+    "if " + vTamperInfo + ".x~=7 or " +
+    "getmetatable(" + vTamperInfo +
+    ")==nil then return " + vRem + "(716) end;" +
+    "if string.format([[%d]],42)~=[[42]] or " +
+    "table.concat({[[a]],[[b]]})~=[[ab]] or " +
+    "string.sub([[shield]],2,4)~=[[hie]] then " +
+    "return " + vRem + "(716) end;" +
     "if type(loadstring or load)~=[[function]] " +
     "or type(string.char)~=[[function]] " +
     "or type(table.concat)~=[[function]] " +
@@ -2046,7 +2109,33 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "if " + vTamperInfo + " and " + vTamperInfo +
     ".what and " + vTamperInfo +
     ".what~=[[C]] then return " + vRem +
-    "(716) end end" : "";
+    "(716) end end;" +
+    "if getgenv and type(getgenv)~=[[function]] " +
+    "then return " + vRem + "(716) end;" +
+    "if getrenv and type(getrenv)~=[[function]] " +
+    "then return " + vRem + "(716) end;" +
+    "if type(getgenv)==[[function]] then " +
+    "local " + vTamperFn + "," + vTamperInfo +
+    "=pcall(getgenv);" +
+    "if not " + vTamperFn + " or type(" +
+    vTamperInfo + ")~=[[table]] then return " +
+    vRem + "(716) end end;" +
+    "if type(getfenv)==[[function]] then " +
+    "local " + vTamperFn + "," + vTamperInfo +
+    "=pcall(getfenv);" +
+    "if not " + vTamperFn + " or type(" +
+    vTamperInfo + ")~=[[table]] then return " +
+    vRem + "(716) end end;" +
+    vTamperFn + "=(loadstring or load)" +
+    "([[return 41+1]]);" +
+    "if type(" + vTamperFn + ")~=[[function]] or " +
+    vTamperFn + "()~=42 then return " + vRem +
+    "(716) end;" +
+    "if type(coroutine)~=[[table]] or " +
+    "type(coroutine.create)~=[[function]] or " +
+    "type(math.floor)~=[[function]] or " +
+    "math.floor(7/2)~=3 then return " + vRem +
+    "(716) end" : "";
 
   const vKode = namaBaru(namaState);
   const vIsi  = namaBaru(namaState);
@@ -2509,6 +2598,8 @@ function buatLoaderVM(
   const vMulaiFreeze = namaBaru(namaState);
   const vDeadline = namaBaru(namaState);
   const vSudahUnfreeze = namaBaru(namaState);
+  const vRunId = namaBaru(namaState);
+  const vVkeyRun = namaBaru(namaState);
 
   const share1 = randomSeed();
   const share2 = (secretHash ^ share1) >>> 0;
@@ -2539,6 +2630,19 @@ function buatLoaderVM(
     "if string.char~=" + vSc0 + " or " +
     "table.concat~=" + vTc0 +
     " then return false end;" +
+    "local " + vDecoy + "=" + acak(1000, 99999) + ";" +
+    "if (" + vDecoy + "*" + vDecoy + "+" + vDecoy +
+    ")%2~=0 then return false end;" +
+    "if type(setmetatable)~=[[function]] then " +
+    "return false end;" +
+    vDecoy + "=setmetatable({},{__index=function() " +
+    "return 7 end});" +
+    "if " + vDecoy + ".x~=7 then return false end;" +
+    vDecoy + "=(loadstring or load)([[return 41+1]]);" +
+    "if type(" + vDecoy + ")~=[[function]] or " +
+    vDecoy + "()~=42 then return false end;" +
+    "if string.format([[%d]],42)~=[[42]] then " +
+    "return false end;" +
     "return true end;" +
 
     "local " + vHashFn + "=function(" + vP1 + ") " +
@@ -2615,8 +2719,20 @@ function buatLoaderVM(
     "if " + vDecoy + " then pcall(" +
     vDecoy + ") end;" +
 
+    "local " + vSecret + "=" + vXor + "(" +
+    share1 + "," + share2 + ");" +
+    "local " + vVkeyRun + "=(" + vState +
+    ".vkey or 0);" +
+    "local " + vProof + "=" + vHashFn + "(" +
+    "string.format([[%.0f]]," + vSecret +
+    ")..[[|]].." + luaLong(buildId) +
+    "..[[|0|start|]]..string.format([[%.0f]]," +
+    vVkeyRun + "));" +
     "local " + vRes + "=" + vFetchFn + "(" +
-    luaLong(baseUrl + "&step=0") + ");" +
+    luaLong(baseUrl + "&step=0&proof=") +
+    "..string.format([[%.0f]]," + vProof +
+    ")..[[&vkey=]]..string.format([[%.0f]]," +
+    vVkeyRun + "));" +
     "if not " + vRes + " or " + vRes +
     "==[[gone]] then " +
     kodeWarn("challenge") + ";return 0 end;" +
@@ -2624,26 +2740,35 @@ function buatLoaderVM(
     vRes + ",string.char(10),1,true);" +
     "if not " + vSplit1 + " then " +
     kodeWarn("challenge") + ";return 0 end;" +
+    "local " + vSplit2 + "=string.find(" +
+    vRes + ",string.char(10)," + vSplit1 +
+    "+1,true);" +
+    "if not " + vSplit2 + " then " +
+    kodeWarn("challenge") + ";return 0 end;" +
     "local " + vNonce + "=string.sub(" +
     vRes + ",1," + vSplit1 + "-1);" +
     "local " + vPartCount + "=tonumber(" +
     "string.sub(" + vRes + "," +
-    vSplit1 + "+1));" +
-    "if not " + vPartCount + " then " +
+    vSplit1 + "+1," + vSplit2 + "-1));" +
+    "local " + vRunId + "=string.sub(" +
+    vRes + "," + vSplit2 + "+1);" +
+    "if not " + vPartCount + " or " + vRunId +
+    "==[[]] then " +
     kodeWarn("challenge") + ";return 0 end;" +
     "local " + vParts + "={};" +
     "local " + vStateHash + "=[[start]];" +
-    "local " + vSecret + "=" + vXor + "(" +
-    share1 + "," + share2 + ");" +
 
     "for " + vStep + "=1," + vPartCount + " do " +
-    "local " + vProof + "=" + vHashFn + "(" +
+    vProof + "=" + vHashFn + "(" +
     "string.format([[%.0f]]," + vSecret +
     ")..[[|]].." + vNonce + "..[[|]].." +
-    vStep + "..[[|]].." + vStateHash + ");" +
+    vStep + "..[[|]].." + vStateHash +
+    "..[[|]]..string.format([[%.0f]]," +
+    vVkeyRun + "));" +
     vRes + "=" + vFetchFn + "(" +
     luaLong(baseUrl + "&step=") + ".." +
-    vStep + "..[[&nonce=]].." + vNonce +
+    vStep + "..[[&run=]].." + vRunId +
+    "..[[&nonce=]].." + vNonce +
     "..[[&proof=]]..string.format([[%.0f]]," +
     vProof + "));" +
     "if not " + vRes + " or " + vRes +
@@ -2688,6 +2813,12 @@ function buatLoaderVM(
     "if not " + vFn + " then " +
     kodeWarn("loader vm load") +
     ";return 0 end;" +
+    vParts + "=nil;" + vSecret + "=nil;" +
+    vNonce + "=nil;" + vProof + "=nil;" +
+    vSeed + "=nil;" + vEnc + "=nil;" +
+    vPlain + "=nil;" + vRes + "=nil;" +
+    vRunId + "=nil;" + vStateHash + "=nil;" +
+    vNext + "=nil;" +
     (pakaiState ?
       vRet + "=table.pack(" + vFn + "(" +
       vState + ",(table.unpack or unpack)(" +
@@ -2861,7 +2992,8 @@ async function buatObfV2(
       body: JSON.stringify({
         parts: parts,
         secretHash: secretHash,
-        ttl: 1800
+        ttl: 0,
+        permanent: true
       })
     }
   );
@@ -6974,17 +7106,19 @@ function pilihVersion(item) {
 
   if (version === "v2") {
     logConsole(
-      "v2 selected, server VM, one-time key, LS macros"
+      "v2 selected, server VM, permanent, " +
+      "fresh key every run, LS macros"
     );
   } else if (version === "v3") {
     logConsole(
-      "v3 selected, exe only, anti bot, VM rem, " +
-      "freeze frame, LS macros"
+      "v3 selected, exe only, permanent, " +
+      "fresh key every run, freeze, LS macros"
     );
   } else if (version === "v4") {
     logConsole(
-      "v4 selected, exe only, double VM, guardian " +
-      "vkey, freeze, anti tamper, LS macros"
+      "v4 selected, exe only, double VM, " +
+      "permanent vkey, fresh key every run, " +
+      "freeze, anti tamper fuse, LS macros"
     );
   } else if (version === "v1") {
     logConsole(
@@ -7231,7 +7365,7 @@ buatBtn.addEventListener(
     if (version === "v2" || version === "v3" ||
         version === "v4") {
       logConsole(
-        "one-time key, run it within 30 minutes"
+        "permanent loader, fresh key every run"
       );
     }
 
