@@ -7,7 +7,7 @@ function setLogConsole(fn) {
   logConsole = fn;
 }
 
-const domainWeb = "luaushield-obf.vercel.app";
+const domainWeb = "kingfuscator.vercel.app";
 
 const alphabet91 =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
