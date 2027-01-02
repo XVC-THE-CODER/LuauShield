@@ -5,14 +5,15 @@ const buatBtn         = document.getElementById("buat");
 const buatLabel       = document.getElementById("buatLabel");
 const buatSpinner     = document.getElementById("buatSpinner");
 const junk            = document.getElementById("junk");
-const compressCheckbox = document.getElementById("compress");
-const exe             = document.getElementById("exe");
-const exeRow          = document.getElementById("exeRow");
+const compressCheckbox =
+  document.getElementById("compress");
 const copyBtn         = document.getElementById("copy");
 const tabInput        = document.getElementById("tabInput");
 const tabOutput       = document.getElementById("tabOutput");
+const tabSetting      = document.getElementById("tabSetting");
 const panelInput      = document.getElementById("panelInput");
 const panelOutput     = document.getElementById("panelOutput");
+const panelSetting    = document.getElementById("panelSetting");
 const versionDropdown = document.getElementById("versionDropdown");
 const versionBtn      = document.getElementById("versionBtn");
 const versionMenu     = document.getElementById("versionMenu");
@@ -32,7 +33,7 @@ const navMacros       = document.getElementById("navMacros");
 const letsStartBtn    = document.getElementById("letsStart");
 const themeToggleBtn  = document.getElementById("themeToggle");
 
-let version = "v4";
+let version = "v5";
 
 const domainWeb = "luaushield-obf.vercel.app";
 
@@ -139,9 +140,6 @@ const warnCode = {
   "cff handler": 101,
   "cff ori state": 102,
   "cffstrong state": 103,
-  "exe game ga ada": 201,
-  "exe service ga ada": 202,
-  "exe service": 203,
   "line load": 401,
   "sambung line state": 402,
   "statement state": 403,
@@ -1411,7 +1409,13 @@ function buatDecompressLZ(namaState) {
   return { nama: vNama, code: code };
 }
 
-function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
+function identitasObf(versi, code) {
+  return "-- this code was obfuscated by " +
+    "LuauShield " + versi + " ( https://" +
+    domainWeb + " )\n\n" + code;
+}
+
+function buatObfV1(src, pakaiJunk, stateArg, opsi) {
   const native = ekstrakMacro(src);
 
   if (macroAda(native)) {
@@ -1419,7 +1423,7 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
       native.src, true, native
     );
     const code = buatObfV1(
-      lineCode, pakaiJunk, exeOnly, true, opsi
+      lineCode, pakaiJunk, true, opsi
     );
 
     return bungkusMacro(code, native, true);
@@ -1578,39 +1582,6 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
         junkList.slice(i, i + 3).join(";")
       );
     }
-  }
-
-  let blokExe = vClean + "=" + vClean;
-
-  if (exeOnly) {
-    const vGame = namaBaru(namaState);
-    const vSvc  = namaBaru(namaState);
-    const vOk   = namaBaru(namaState);
-    const vErr  = namaBaru(namaState);
-
-    blokExe = [
-      "local " + vGame + "=game",
-      "if not " + vGame + " then " +
-        kodeWarn("exe game ga ada") +
-        ";return 0 end",
-      "local " + vSvc + "=" + vGame +
-        "[string.char(" +
-        angka([
-          71, 101, 116, 83, 101,
-          114, 118, 105, 99, 101
-        ]) + ")]",
-      "if not " + vSvc + " then " +
-        kodeWarn("exe service ga ada") +
-        ";return 0 end",
-      "local " + vOk + "," + vErr +
-        "=pcall(" + vSvc + "," + vGame +
-        ",string.char(" +
-        angka([80, 108, 97, 121, 101, 114, 115]) +
-        "))",
-      "if not " + vOk + " then " +
-        kodeWarnErr("exe service", vErr) +
-        ";return 0 end"
-    ].join(";");
   }
 
   const vAcc  = namaBaru(namaState);
@@ -1816,10 +1787,6 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
   );
   blokList.push(blokData);
   blokList.push(blokProxy);
-
-  if (exeOnly) {
-    blokList.push(blokExe);
-  }
 
   blokList.push(blokAntiHookAwal);
   blokList.push(vTranslateFn + "()");
@@ -3851,7 +3818,7 @@ function buatLoaderVM(
 }
 
 async function buatObfV2(
-  src, pakaiJunk, exeOnly, pakaiState, opsi
+  src, pakaiJunk, pakaiState, opsi
 ) {
   const native = ekstrakMacro(src);
   let srcVM = native.src;
@@ -4072,7 +4039,7 @@ async function buatObfV2(
   );
 
   const code = buatObfV1(
-    loader, pakaiJunk, exeOnly, false,
+    loader, pakaiJunk, false,
     {
       junkSkala: 0,
       junkCount: pakaiCompress ? 0 : 4,
@@ -8286,14 +8253,14 @@ function buatLineSplit(src, pakaiState, native, opsi) {
 }
 
 async function buatObfV3(
-  src, pakaiJunk, exeOnly, pakaiCompress
+  src, pakaiJunk, pakaiCompress
 ) {
   const native = ekstrakMacro(src);
   const lineCode = buatLineSplit(
     native.src, true, native
   );
   const v1Code = buatObfV1(
-    lineCode, pakaiJunk, false, true,
+    lineCode, pakaiJunk, true,
     {
       junkCount: pakaiCompress ? 0 : 4,
       junkSkalaCap: 1024,
@@ -8302,7 +8269,7 @@ async function buatObfV3(
     }
   );
   const code = await buatObfV2(
-    v1Code, pakaiJunk, true, true,
+    v1Code, pakaiJunk, true,
     { compress: pakaiCompress }
   );
 
@@ -8310,13 +8277,11 @@ async function buatObfV3(
     bungkusMacro(code, native, false) :
     "return(function(...) " + code + " end)(...)";
 
-  return "-- this code was obfuscated by " +
-    "LuauShield v3 ( https://" + domainWeb +
-    " )\n\n" + hasil;
+  return identitasObf("v3", hasil);
 }
 
 async function buatObfV4(
-  src, pakaiJunk, exeOnly, versi, opsiTambahan
+  src, pakaiJunk, versi, opsiTambahan
 ) {
   const native = ekstrakMacro(src);
   const pakaiCFVMF =
@@ -8335,7 +8300,7 @@ async function buatObfV4(
     );
 
     code = await buatObfV2(
-      lineCode, pakaiJunk, true, true,
+      lineCode, pakaiJunk, true,
       {
         doubleVM: true,
         guardian: true,
@@ -8355,7 +8320,7 @@ async function buatObfV4(
     );
     const isiVM1 = pakaiCFVMF ? lineCode :
       buatObfV1(
-        lineCode, pakaiJunk, false, true,
+        lineCode, pakaiJunk, true,
         {
           junkCount: pakaiCompress ? 0 : 4,
           junkSkalaCap: 1024,
@@ -8365,7 +8330,7 @@ async function buatObfV4(
       );
 
     code = await buatObfV2(
-      isiVM1, pakaiJunk, true, true,
+      isiVM1, pakaiJunk, true,
       {
         doubleVM: true,
         guardian: true,
@@ -8379,7 +8344,7 @@ async function buatObfV4(
     );
     const isiVM1 = pakaiCFVMF ? lineCode :
       buatObfV1(
-        lineCode, pakaiJunk, false, true,
+        lineCode, pakaiJunk, true,
         {
           junkCount: pakaiCompress ? 0 : 4,
           junkSkalaCap: 1024,
@@ -8389,7 +8354,7 @@ async function buatObfV4(
       );
 
     code = await buatObfV2(
-      isiVM1, pakaiJunk, true, true,
+      isiVM1, pakaiJunk, true,
       {
         doubleVM: true,
         guardian: true,
@@ -8403,17 +8368,14 @@ async function buatObfV4(
     bungkusMacro(code, native, false) :
     "return(function(...) " + code + " end)(...)";
 
-  return "-- this code was obfuscated by " +
-    "LuauShield " + (versi || "v4") +
-    " ( https://" + domainWeb +
-    " )\n\n" + hasil;
+  return identitasObf(versi || "v4", hasil);
 }
 
 async function buatObfV5(
-  src, pakaiJunk, exeOnly, pakaiCompress
+  src, pakaiJunk, pakaiCompress
 ) {
   return buatObfV4(
-    src, pakaiJunk, exeOnly, "v5",
+    src, pakaiJunk, "v5",
     { cfvmf: true, compress: pakaiCompress }
   );
 }
@@ -8480,20 +8442,22 @@ function setObfLoading(loading) {
 }
 
 function pilihTab(nama) {
-  const inputAktif = nama === "input";
+  const tabs = [
+    ["input", tabInput, panelInput],
+    ["output", tabOutput, panelOutput],
+    ["setting", tabSetting, panelSetting]
+  ];
 
-  tabInput.classList.toggle("active", inputAktif);
-  tabOutput.classList.toggle("active", !inputAktif);
-  tabInput.setAttribute(
-    "aria-selected",
-    inputAktif ? "true" : "false"
-  );
-  tabOutput.setAttribute(
-    "aria-selected",
-    inputAktif ? "false" : "true"
-  );
-  panelInput.hidden = !inputAktif;
-  panelOutput.hidden = inputAktif;
+  tabs.forEach(function (tab) {
+    const aktif = tab[0] === nama;
+
+    tab[1].classList.toggle("active", aktif);
+    tab[1].setAttribute(
+      "aria-selected",
+      aktif ? "true" : "false"
+    );
+    tab[2].hidden = !aktif;
+  });
 }
 
 function salinManual() {
@@ -8555,9 +8519,6 @@ function pilihVersion(item) {
   });
 
   tutupVersion();
-  exeRow.hidden = version === "v3" ||
-    version === "v4" || version === "v5";
-
 }
 
 function bukaMenu() {
@@ -8725,37 +8686,33 @@ buatBtn.addEventListener(
       }
 
       if (version === "v1") {
-        code = buatObfV1(
+        code = identitasObf("v1", buatObfV1(
           input.value,
           junk.checked,
-          exe.checked,
           false,
           {
             compress: pakaiCompress,
             junkCount: pakaiCompress ? 0 : undefined,
             quoteMix: pakaiCompress ? false : undefined
           }
-        );
+        ));
       } else if (version === "v2") {
-        code = await buatObfV2(
+        code = identitasObf("v2", await buatObfV2(
           input.value,
           junk.checked,
-          exe.checked,
           false,
           { compress: pakaiCompress }
-        );
+        ));
       } else if (version === "v3") {
         code = await buatObfV3(
           input.value,
           junk.checked,
-          true,
           pakaiCompress
         );
       } else if (version === "v4") {
         code = await buatObfV4(
           input.value,
           junk.checked,
-          true,
           "v4",
           { compress: pakaiCompress }
         );
@@ -8763,7 +8720,6 @@ buatBtn.addEventListener(
         code = await buatObfV5(
           input.value,
           junk.checked,
-          true,
           pakaiCompress
         );
       }
@@ -8917,6 +8873,10 @@ tabInput.addEventListener("click", function () {
 
 tabOutput.addEventListener("click", function () {
   pilihTab("output");
+});
+
+tabSetting.addEventListener("click", function () {
+  pilihTab("setting");
 });
 
 versionBtn.addEventListener("click", toggleVersion);
