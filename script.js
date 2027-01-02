@@ -1698,7 +1698,8 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const antiTamper = !!(opsi && opsi.antiTamper);
   const junkBoost = (opsi && opsi.junkBoost) || 0;
   const bytes = Array.from(new TextEncoder().encode(src));
-  const seed = randomSeed();
+  const seed = (opsi && opsi.webKey) ?
+    opsi.webKey.seed : randomSeed();
   const key = keyDariSeed(seed);
   const enc = encryptVM(bytes, key);
   const testBytes = decryptVM(enc, key);
@@ -1940,7 +1941,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       "][" + vJ + "]," + kunciChunk + ") end end"
   ].join(";");
 
-  const blokSeed = [
+  let blokSeed = [
     vKey + "={}",
     vDomain + "=" + luaLong(domainWeb),
     vHash + "=5381",
@@ -1980,6 +1981,36 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     vStream + "=(" +
       vKey + "[1]*37+" + vKey + "[2])%256"
   ].join(";");
+
+  if (opsi && opsi.webKey) {
+    blokSeed = [
+      vKey + "={}",
+      "local " + vGenAccess +
+        "=(getgenv and getgenv()) or _G",
+      "local " + vAccess + "=" + vGenAccess +
+        " and " + vGenAccess + "[ " +
+        luaLong(opsi.webKey.keyName) + " ]",
+      "if type(" + vAccess +
+        ")~=[[table]] then return " +
+        vRem + "(902) end",
+      "if " + vAccess + ".used then return " +
+        vRem + "(903) end",
+      "if type(" + vAccess +
+        ".key)~=[[number]] then return " +
+        vRem + "(902) end",
+      vAccess + ".used=true",
+      vSeed + "=" + vAccess + ".key%4294967296",
+      vAccess + ".key=nil",
+      vState + "=" + vSeed,
+      "for " + vI + "=1,32 do " +
+        vState + "=(" + vState +
+        "*1664525+1013904223)%4294967296;" +
+        vKey + "[" + vI + "]=math.floor(" +
+        vState + "/16777216)%256 end",
+      vStream + "=(" +
+        vKey + "[1]*37+" + vKey + "[2])%256"
+    ].join(";");
+  }
 
   const blokCheck =
     "if type(string.char)~=[[function]] then " +
@@ -2581,12 +2612,12 @@ function buatGuardian(
 
 function buatLoaderVM(
   buildId, secretHash, pakaiState, freezeKey, guardian,
-  skalaVM
+  skalaVM, opsi
 ) {
   freezeKey = freezeKey || teksAcak(18);
   const namaState = {
     n: 0,
-    pakai: new Set()
+    pakai: new Set(["Vvar"])
   };
   const xor = buatXor(namaState);
   const vXor = xor.nama;
@@ -2640,11 +2671,39 @@ function buatLoaderVM(
   const vSudahUnfreeze = namaBaru(namaState);
   const vRunId = namaBaru(namaState);
   const vVkeyRun = namaBaru(namaState);
+  const vWebSeed = namaBaru(namaState);
+  const vGenKey = namaBaru(namaState);
 
   const share1 = randomSeed();
   const share2 = (secretHash ^ share1) >>> 0;
   const baseUrl = "https://" + domainWeb +
     "/api/session?id=" + buildId;
+  let vmEmbed = "";
+
+  if (opsi && opsi.vmCode) {
+    const potongVM = [];
+
+    for (let i = 0; i < opsi.vmCode.length; i += 60000) {
+      potongVM.push(opsi.vmCode.slice(i, i + 60000));
+    }
+
+    const urutanVM = potongVM.map(function (_, i) {
+      return i;
+    });
+
+    for (let i = urutanVM.length - 1; i > 0; i--) {
+      const j = acak(0, i);
+      const tmp = urutanVM[i];
+
+      urutanVM[i] = urutanVM[j];
+      urutanVM[j] = tmp;
+    }
+
+    vmEmbed = urutanVM.map(function (i) {
+      return "Vvar[" + (i + 1) + "]=" +
+        luaLong(potongVM[i]);
+    }).join(";") + ";";
+  }
 
   let blokMain =
     vLs0 + "=loadstring or load;" +
@@ -2851,8 +2910,23 @@ function buatLoaderVM(
     ) + ");" +
     "if " + vDecoy + " then pcall(" +
     vDecoy + ") end;" +
-    "local " + vFn + "=" + vLs0 +
-    "(table.concat(" + vParts + "));" +
+    ((opsi && opsi.vmCode) ?
+      "local " + vWebSeed + "=tonumber(table.concat(" +
+      vParts + "));" +
+      "if not " + vWebSeed + " then " +
+      kodeWarn("loader session key") +
+      ";return 0 end;" +
+      "local " + vGenKey +
+      "=(getgenv and getgenv()) or _G;" +
+      "if " + vGenKey + " then " + vGenKey + "[ " +
+      luaLong(opsi.vmKeyName) + " ]={key=" +
+      vWebSeed + ",used=false} end;" +
+      "local Vvar={};" + vmEmbed +
+      "local " + vFn + "=" + vLs0 +
+      "(table.concat(Vvar));Vvar=nil;" +
+      vWebSeed + "=nil;" :
+      "local " + vFn + "=" + vLs0 +
+      "(table.concat(" + vParts + "));") +
     "if not " + vFn + " then " +
     kodeWarn("loader vm load") +
     ";return 0 end;" +
@@ -2993,56 +3067,9 @@ async function buatObfV2(
   }
 
   const freezeKey = teksAcak(18);
-  let guardian = null;
-  let vmCode = null;
-
-  if (opsi && opsi.doubleVM) {
-    const vm1Code = buatVM(
-      srcVM, pakaiState, freezeKey, null,
-      { antiTamper: true, junkBoost: 24 }
-    );
-
-    logConsole("vm1 done, building vm2");
-    await new Promise(function (resolve) {
-      setTimeout(resolve, 0);
-    });
-
-    guardian = {
-      keyName: teksAcak(18),
-      share: randomSeed()
-    };
-    vmCode = buatVM(
-      vm1Code, pakaiState, teksAcak(18), guardian,
-      { antiTamper: true, junkBoost: 32, junkSkala: vm1Code.length }
-    );
-  } else {
-    vmCode = buatVM(srcVM, pakaiState, freezeKey);
-  }
-  const maxPart = 240000;
-  const jumlahPart = Math.max(
-    3,
-    Math.ceil(vmCode.length / maxPart)
-  );
-
-  if (jumlahPart > 128) {
-    throw new Error(
-      "vm kegedean, " + vmCode.length +
-      " char, max " + (maxPart * 128) + " char"
-    );
-  }
-
-  const ukuranPart = Math.ceil(
-    vmCode.length / jumlahPart
-  );
-  const parts = [];
-
-  for (let i = 0; i < vmCode.length; i += ukuranPart) {
-    parts.push(vmCode.slice(i, i + ukuranPart));
-  }
-
   const secretHash = randomSeed();
 
-  async function kirimBuild(body) {
+  async function kirimKey(body) {
     let errorTerakhir = null;
 
     for (let coba = 1; coba <= 3; coba++) {
@@ -3102,103 +3129,76 @@ async function buatObfV2(
       new Error("server ga bisa dihubungi");
   }
 
-  logConsole(
-    "uploading " + parts.length +
-    " parts, one by one"
-  );
+  logConsole("requesting web key");
 
-  let data = null;
+  const keyData = await kirimKey({
+    mode: "keygen",
+    secretHash: secretHash,
+    ttl: 0,
+    permanent: true
+  });
 
-  try {
-    const start = await kirimBuild({
-      mode: "start",
-      secretHash: secretHash,
-      ttl: 0,
-      permanent: true,
-      totalParts: parts.length,
-      totalSize: vmCode.length
-    });
-
-    if (!start.id || !start.token) {
-      throw new Error("build id is missing");
-    }
-
-    for (let i = 0; i < parts.length; i++) {
-      logConsole(
-        "uploading part " + (i + 1) +
-        "/" + parts.length
-      );
-      await kirimBuild({
-        mode: "part",
-        id: start.id,
-        token: start.token,
-        index: i + 1,
-        part: parts[i]
-      });
-      parts[i] = "";
-    }
-
-    data = await kirimBuild({
-      mode: "finish",
-      id: start.id,
-      token: start.token
-    });
-  } catch (e) {
-    if (
-      !e || !e.message ||
-      !e.message.includes("parts ga valid")
-    ) {
-      throw e;
-    }
-
-    if (vmCode.length > 1900000) {
-      throw new Error(
-        "api/build belum keupdate, " +
-        "deploy build terbaru dulu"
-      );
-    }
-
-    logConsole("server lama, fallback legacy upload");
-
-    const legacyJumlah = 4;
-    const legacyUkuran = Math.ceil(
-      vmCode.length / legacyJumlah
+  if (!keyData.id ||
+      !Number.isInteger(keyData.seed)) {
+    throw new Error(
+      "api/build belum keupdate, " +
+      "deploy build terbaru dulu"
     );
-    const legacyParts = [];
-
-    for (
-      let i = 0;
-      i < vmCode.length;
-      i += legacyUkuran
-    ) {
-      legacyParts.push(
-        vmCode.slice(i, i + legacyUkuran)
-      );
-    }
-
-    data = await kirimBuild({
-      parts: legacyParts,
-      secretHash: secretHash,
-      ttl: 0,
-      permanent: true
-    });
   }
 
-  if (!data.id) {
-    throw new Error("build id is missing");
+  logConsole("web key generated, vm inside output");
+
+  const vmKeyName = teksAcak(18);
+  let guardian = null;
+  let vmCode = null;
+
+  if (opsi && opsi.doubleVM) {
+    const vm1Code = buatVM(
+      srcVM, pakaiState, freezeKey, null,
+      {
+        antiTamper: true,
+        junkBoost: 24,
+        webKey: {
+          seed: keyData.seed,
+          keyName: vmKeyName
+        }
+      }
+    );
+
+    logConsole("vm1 done, building vm2");
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 0);
+    });
+
+    guardian = {
+      keyName: teksAcak(18),
+      share: randomSeed()
+    };
+    vmCode = buatVM(
+      vm1Code, pakaiState, teksAcak(18), guardian,
+      { antiTamper: true, junkBoost: 32, junkSkala: vm1Code.length }
+    );
+  } else {
+    vmCode = buatVM(
+      srcVM, pakaiState, freezeKey, null,
+      {
+        webKey: {
+          seed: keyData.seed,
+          keyName: vmKeyName
+        }
+      }
+    );
   }
 
   const loader = buatLoaderVM(
-    data.id, secretHash, pakaiState, freezeKey, guardian,
-    vmCode.length
+    keyData.id, secretHash, pakaiState, freezeKey,
+    guardian, vmCode.length,
+    { vmCode: vmCode, vmKeyName: vmKeyName }
   );
 
   const code = buatObfV1(
     loader, pakaiJunk, exeOnly, false,
-    {
-      junkSkala: (opsi && opsi.doubleVM)
-        ? vmCode.length : 0
-    }
+    { junkSkala: 0 }
   );
 
   if (macroAda(native)) {
@@ -7135,7 +7135,7 @@ function buatLineSplit(src, pakaiState, native, opsi) {
     native.map : localTopLevel(statements);
   const namaState = {
     n: 0,
-    pakai: new Set()
+    pakai: new Set(["Vvar"])
   };
   const vArgs = namaBaru(namaState);
   const vStateArg = namaBaru(namaState);
@@ -7148,8 +7148,11 @@ function buatLineSplit(src, pakaiState, native, opsi) {
   const vPieceRet = namaBaru(namaState);
   const vDecoy = namaBaru(namaState);
   const vRegNative = namaBaru(namaState);
-  const vPieces = namaBaru(namaState);
+  const vPieces = "Vvar";
   const vPieceFn = namaBaru(namaState);
+  const vRange = namaBaru(namaState);
+  const vTmpLine = namaBaru(namaState);
+  const vJLine = namaBaru(namaState);
   const vOk = namaBaru(namaState);
   const vCek = namaBaru(namaState);
   const vFb = namaBaru(namaState);
@@ -7256,30 +7259,57 @@ function buatLineSplit(src, pakaiState, native, opsi) {
     vDecoy + ",{}) end"
   );
 
-  const urutanPiece = pieces.map(function (_, i) {
+  const lineSlots = [];
+  const ranges = [];
+
+  pieces.forEach(function (piece) {
+    const lines = piece.code.split("\n");
+
+    ranges.push({
+      start: lineSlots.length + 1,
+      count: lines.length
+    });
+    lines.forEach(function (line) {
+      lineSlots.push(line);
+    });
+  });
+
+  const urutanLine = lineSlots.map(function (_, i) {
     return i;
   });
 
-  for (let i = urutanPiece.length - 1; i > 0; i--) {
+  for (let i = urutanLine.length - 1; i > 0; i--) {
     const j = acak(0, i);
-    const tmp = urutanPiece[i];
+    const tmp = urutanLine[i];
 
-    urutanPiece[i] = urutanPiece[j];
-    urutanPiece[j] = tmp;
+    urutanLine[i] = urutanLine[j];
+    urutanLine[j] = tmp;
   }
 
   parts.push(
-    "local " + vPieces + "={};local " + vPieceFn +
-    "={};" + urutanPiece.map(function (i) {
-      return vPieces + "[" + (i + 1) + "]=" +
-        luaLong(pieces[i].code);
+    "local Vvar={};local " + vPieceFn +
+    "={};local " + vRange + "={};" +
+    urutanLine.map(function (i) {
+      return "Vvar[" + (i + 1) + "]=" +
+        luaLong(lineSlots[i]);
+    }).join(";") + ";" +
+    ranges.map(function (range, i) {
+      return vRange + "[" + (i + 1) + "]={" +
+        range.start + "," + range.count + "}";
     }).join(";")
   );
   parts.push(
-    "local " + vOk + "=true;local " + vCek + ";" +
+    "local " + vOk + "=true;local " + vCek +
+    ";local " + vTmpLine + ";" +
     "for " + vI + "=1," + pieces.length + " do " +
-    vCek + "=" + vLs0 + "(" + vPieces + "[" + vI +
-    "]);if " + vCek + " then " + vCek + "=" + vCek +
+    vTmpLine + "={};for " + vJLine + "=1," +
+    vRange + "[" + vI + "][2] do " +
+    vTmpLine + "[" + vJLine + "]=Vvar[" +
+    vRange + "[" + vI + "][1]+" + vJLine +
+    "-1] end;" +
+    vCek + "=" + vLs0 + "(table.concat(" +
+    vTmpLine + ",string.char(10)));" +
+    "if " + vCek + " then " + vCek + "=" + vCek +
     "() end;if type(" + vCek +
     ")~=[[function]] then " + vOk +
     "=false;break end;" + vPieceFn + "[" + vI + "]=" +
@@ -7305,7 +7335,8 @@ function buatLineSplit(src, pakaiState, native, opsi) {
       pakai: new Set([
         vArgs, vStateArg, vEnv, vLs0,
         vSc0, vTc0, vFn, vErr, vPieceRet, vDecoy,
-        vPieces, vPieceFn, vOk, vCek, vFb, vI
+        vPieces, vPieceFn, vOk, vCek, vFb, vI,
+        vRange, vTmpLine, vJLine
       ])
     };
     const entries = grup.map(function (piece, i) {
@@ -7394,14 +7425,14 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
     " )\n\n" + hasil;
 }
 
-async function buatObfV4(src, pakaiJunk, exeOnly) {
+async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
   const native = ekstrakMacro(src);
   let code = null;
 
   if (!macroAda(native) && native.src.length > 60000) {
     logConsole(
       "large input mode, grouped line split " +
-      "+ double vm, chunk upload"
+      "+ double vm, vm inside output"
     );
     const lineCode = buatLineSplit(
       native.src, true, native, { group: 50 }
@@ -7416,7 +7447,7 @@ async function buatObfV4(src, pakaiJunk, exeOnly) {
   ) {
     logConsole(
       "large input mode, grouped line split " +
-      "+ v1 + double vm, chunk upload"
+      "+ v1 + double vm, vm inside output"
     );
     const lineCode = buatLineSplit(
       native.src, true, native, { group: 20 }
@@ -7448,8 +7479,13 @@ async function buatObfV4(src, pakaiJunk, exeOnly) {
     "return(function(...) " + code + " end)(...)";
 
   return "-- this code was obfuscator by " +
-    "LuauShield v4 ( https://" + domainWeb +
+    "LuauShield " + (versi || "v4") +
+    " ( https://" + domainWeb +
     " )\n\n" + hasil;
+}
+
+async function buatObfV5(src, pakaiJunk, exeOnly) {
+  return buatObfV4(src, pakaiJunk, exeOnly, "v5");
 }
 
 let obfRunning = false;
@@ -7533,27 +7569,18 @@ function pilihTab(nama) {
 function salinManual() {
   output.select();
 
-  if (document.execCommand("copy")) {
-    logConsole("output copied", "success");
-  } else {
-    logConsole(
-      "output is selected, copy it manually"
-    );
-  }
+  document.execCommand("copy");
 }
 
 function copyOutput() {
   if (!output.value) {
-    logConsole("output is still empty", "error");
     return;
   }
 
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard
       .writeText(output.value)
-      .then(function () {
-        logConsole("output copied", "success");
-      })
+      .then(function () {})
       .catch(salinManual);
   } else {
     salinManual();
@@ -7598,32 +7625,9 @@ function pilihVersion(item) {
   });
 
   tutupVersion();
-  exeRow.hidden = version === "v3" || version === "v4";
+  exeRow.hidden = version === "v3" ||
+    version === "v4" || version === "v5";
 
-  if (version === "v2") {
-    logConsole(
-      "v2 selected, server VM, permanent, " +
-      "fresh key every run, LS macros"
-    );
-  } else if (version === "v3") {
-    logConsole(
-      "v3 selected, exe only, permanent, " +
-      "fresh key every run, freeze, LS macros"
-    );
-  } else if (version === "v4") {
-    logConsole(
-      "v4 selected, exe only, double VM, " +
-      "permanent vkey, fresh key every run, " +
-      "freeze, anti tamper fuse, LS macros"
-    );
-  } else if (version === "v1") {
-    logConsole(
-      "v1 selected, LS_PRECHECK, LS_ENCSTRING, " +
-      "LS_ENCFUNC, LS_NO_VIRTUALIZE, LS_JIT, LS_JIT_MAX"
-    );
-  } else {
-    logConsole(version + " selected");
-  }
 }
 
 function bukaMenu() {
@@ -7723,10 +7727,6 @@ function setTheme(theme) {
 
 function downloadOutput() {
   if (!output.value) {
-    logConsole(
-      "download failed, output is empty",
-      "error"
-    );
     return;
   }
 
@@ -7755,7 +7755,6 @@ function downloadOutput() {
     URL.revokeObjectURL(url);
   }, 1000);
 
-  logConsole("output downloaded: " + name, "success");
 }
 
 buatBtn.addEventListener(
@@ -7811,6 +7810,12 @@ buatBtn.addEventListener(
           junk.checked,
           true
         );
+      } else if (version === "v5") {
+        code = await buatObfV5(
+          input.value,
+          junk.checked,
+          true
+        );
       }
     } catch (e) {
       output.value = "";
@@ -7824,7 +7829,8 @@ buatBtn.addEventListener(
         );
       } else if (version === "v2" ||
                  version === "v3" ||
-                 version === "v4") {
+                 version === "v4" ||
+                 version === "v5") {
         logConsole(
           activeVersion + " failed, server key " +
           "could not be reached, " + e.message,
@@ -7859,9 +7865,9 @@ buatBtn.addEventListener(
     );
 
     if (version === "v2" || version === "v3" ||
-        version === "v4") {
+        version === "v4" || version === "v5") {
       logConsole(
-        "permanent loader, fresh key every run"
+        "vm inside output, web key every run"
       );
     }
 
@@ -7908,7 +7914,6 @@ if (navMacros) {
 if (letsStartBtn) {
   letsStartBtn.addEventListener("click", function () {
     pilihPage("generate");
-    logConsole("generate page opened");
   });
 }
 
@@ -7917,7 +7922,6 @@ if (themeToggleBtn) {
     setTheme(
       themeSekarang === "light" ? "dark" : "light"
     );
-    logConsole(themeSekarang + " theme selected");
   });
 }
 
@@ -7927,7 +7931,6 @@ document.getElementById("hapus").addEventListener(
     input.value  = "";
     output.value = "";
     pilihTab("input");
-    logConsole("input and output cleared");
     input.focus();
   }
 );
@@ -7952,10 +7955,7 @@ document.getElementById("fileInput").addEventListener(
     try {
       input.value = await file.text();
       pilihTab("input");
-      logConsole("file uploaded: " + file.name, "success");
-    } catch {
-      logConsole("file could not be read", "error");
-    }
+    } catch {}
 
     event.target.value = "";
   }
@@ -8006,4 +8006,3 @@ try {
 
 setTheme(themeAwal === "light" ? "light" : "dark");
 pilihPage("home");
-logConsole("console ready, v4 selected");
