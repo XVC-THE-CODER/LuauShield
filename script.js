@@ -3426,6 +3426,77 @@ function tokenLua(src) {
       continue;
     }
 
+    if (ch === "`") {
+      const stackKonteks = ["`"];
+
+      i += 1;
+
+      while (i < src.length && stackKonteks.length > 0) {
+        const c = src[i];
+        const atas = stackKonteks[stackKonteks.length - 1];
+
+        if (c === "\\") {
+          i += 2;
+          continue;
+        }
+
+        if (atas === "`") {
+          if (c === "`") {
+            stackKonteks.pop();
+            i += 1;
+            continue;
+          }
+
+          if (c === "{") {
+            stackKonteks.push("{");
+            i += 1;
+            continue;
+          }
+
+          i += 1;
+          continue;
+        }
+
+        if (c === "\"" || c === "'") {
+          i += 1;
+
+          while (i < src.length && src[i] !== c) {
+            if (src[i] === "\\") {
+              i += 1;
+            }
+
+            i += 1;
+          }
+
+          i += 1;
+          continue;
+        }
+
+        if (c === "`") {
+          stackKonteks.push("`");
+          i += 1;
+          continue;
+        }
+
+        if (c === "{") {
+          stackKonteks.push("{");
+          i += 1;
+          continue;
+        }
+
+        if (c === "}") {
+          stackKonteks.pop();
+          i += 1;
+          continue;
+        }
+
+        i += 1;
+      }
+
+      push("string", start, i);
+      continue;
+    }
+
     if (ch === "\"" || ch === "'") {
       i += 1;
 
@@ -6720,26 +6791,119 @@ function localTopLevel(statements) {
       return;
     }
 
-    if (
-      sig[1] && sig[1].text === "function" &&
-      sig[2] && sig[2].type === "ident"
-    ) {
-      tambah(sig[2].text);
-      return;
-    }
-
-    for (let i = 1; i < sig.length; i++) {
-      if (sig[i].type === "ident") {
-        tambah(sig[i].text);
-      } else if (sig[i].text === ",") {
-        continue;
-      } else {
-        break;
-      }
-    }
+    namaLocalDari(sig, 0).forEach(function (token) {
+      tambah(token.text);
+    });
   });
 
   return map;
+}
+
+function gantiInterpolasi(teks, map, vEnv, shadow) {
+  let hasil = "";
+  let i = 0;
+
+  while (i < teks.length) {
+    if (teks[i] === "\\") {
+      hasil += teks.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+
+    if (teks[i] !== "{") {
+      hasil += teks[i];
+      i += 1;
+      continue;
+    }
+
+    const stackKonteks = ["{"];
+    let j = i + 1;
+
+    while (j < teks.length && stackKonteks.length > 0) {
+      const c = teks[j];
+      const atas = stackKonteks[stackKonteks.length - 1];
+
+      if (c === "\\") {
+        j += 2;
+        continue;
+      }
+
+      if (atas === "`") {
+        if (c === "`") {
+          stackKonteks.pop();
+        } else if (c === "{") {
+          stackKonteks.push("{");
+        }
+
+        j += 1;
+        continue;
+      }
+
+      if (c === "\"" || c === "'") {
+        j += 1;
+
+        while (j < teks.length && teks[j] !== c) {
+          if (teks[j] === "\\") {
+            j += 1;
+          }
+
+          j += 1;
+        }
+
+        j += 1;
+        continue;
+      }
+
+      if (c === "`") {
+        stackKonteks.push("`");
+      } else if (c === "{") {
+        stackKonteks.push("{");
+      } else if (c === "}") {
+        stackKonteks.pop();
+      }
+
+      j += 1;
+    }
+
+    const expr = teks.slice(i + 1, j - 1);
+    const tokens = tokenLua(expr);
+    const sig = sigLua(tokens);
+    const sigIndex = new Map();
+
+    sig.forEach(function (token, idx) {
+      sigIndex.set(token, idx);
+    });
+
+    hasil += "{" + tokens.map(function (token) {
+      if (token.type === "string" &&
+          token.text.startsWith("`")) {
+        return gantiInterpolasi(
+          token.text, map, vEnv, shadow
+        );
+      }
+
+      const idx = sigIndex.get(token);
+
+      if (idx !== undefined && token.type === "ident" &&
+          map[token.text] && !shadow.has(token.text)) {
+        const prev = sig[idx - 1];
+        const next = sig[idx + 1];
+
+        if (!(prev && (prev.text === "." ||
+                       prev.text === ":")) &&
+            !(next && next.text === "=" &&
+              prev && (prev.text === "{" ||
+                       prev.text === ","))) {
+          return vEnv + "." + map[token.text];
+        }
+      }
+
+      return token.text;
+    }).join("") + "}";
+    i = j;
+  }
+
+  return hasil;
 }
 
 function ubahStatement(stmt, map, vEnv) {
@@ -6807,6 +6971,13 @@ function ubahStatement(stmt, map, vEnv) {
     sigIndex.set(token, i);
   });
 
+  if (
+    sig[0] && sig[0].text === "export" &&
+    sig[1] && sig[1].text === "type"
+  ) {
+    gantiToken.set(sig[0], "");
+  }
+
   if (sig[0] && sig[0].text === "local") {
     if (
       sig[1] && sig[1].text === "function" &&
@@ -6821,18 +6992,72 @@ function ubahStatement(stmt, map, vEnv) {
     } else {
       gantiToken.set(sig[0], "");
 
-      const adaSama = sig.some(function (t) {
-        return t.text === "=";
-      });
+      let adaSama = false;
+      let bracketType = 0;
+      let angleType = 0;
+      let modeType = false;
+
+      for (let i = 1; i < sig.length; i++) {
+        const t = sig[i];
+
+        if (!modeType && bracketType === 0 &&
+            angleType === 0 && t.text === "=") {
+          adaSama = true;
+          break;
+        }
+
+        if (!modeType && bracketType === 0 &&
+            t.text === ":") {
+          modeType = true;
+          gantiToken.set(t, "");
+          continue;
+        }
+
+        if (modeType) {
+          if (bracketType === 0 && angleType === 0 &&
+              (t.text === "," || t.text === "=" ||
+               t.text === ";")) {
+            modeType = false;
+
+            if (t.text === "=") {
+              adaSama = true;
+              break;
+            }
+
+            continue;
+          }
+
+          gantiToken.set(t, "");
+
+          if (t.text === "(" || t.text === "{" ||
+              t.text === "[") {
+            bracketType += 1;
+          } else if (t.text === ")" || t.text === "}" ||
+                     t.text === "]") {
+            bracketType -= 1;
+          } else if (t.text === "<") {
+            angleType += 1;
+          } else if (t.text === ">" && angleType > 0) {
+            angleType -= 1;
+          }
+
+          continue;
+        }
+
+        if (t.text === "(" || t.text === "{" ||
+            t.text === "[") {
+          bracketType += 1;
+        } else if (t.text === ")" || t.text === "}" ||
+                   t.text === "]") {
+          bracketType -= 1;
+        }
+      }
 
       if (!adaSama) {
-        const namaList = [];
-
-        for (let i = 1; i < sig.length; i++) {
-          if (sig[i].type === "ident") {
-            namaList.push(sig[i].text);
-          }
-        }
+        const namaList = namaLocalDari(sig, 0)
+          .map(function (token) {
+            return token.text;
+          });
 
         suffix = "=" + namaList.map(function () {
           return "nil";
@@ -6844,6 +7069,15 @@ function ubahStatement(stmt, map, vEnv) {
   const stack = [];
 
   tokens.forEach(function (token) {
+    if (token.type === "string" &&
+        token.text.startsWith("`") &&
+        !gantiToken.has(token)) {
+      gantiToken.set(
+        token,
+        gantiInterpolasi(token.text, map, vEnv, shadow)
+      );
+    }
+
     const i = sigIndex.get(token);
 
     if (i !== undefined && token.type === "ident") {
@@ -6914,6 +7148,12 @@ function buatLineSplit(src, pakaiState, native, opsi) {
   const vPieceRet = namaBaru(namaState);
   const vDecoy = namaBaru(namaState);
   const vRegNative = namaBaru(namaState);
+  const vPieces = namaBaru(namaState);
+  const vPieceFn = namaBaru(namaState);
+  const vOk = namaBaru(namaState);
+  const vCek = namaBaru(namaState);
+  const vFb = namaBaru(namaState);
+  const vI = namaBaru(namaState);
   const parts = [];
 
   const groupSize = Math.max(
@@ -7016,13 +7256,56 @@ function buatLineSplit(src, pakaiState, native, opsi) {
     vDecoy + ",{}) end"
   );
 
+  const urutanPiece = pieces.map(function (_, i) {
+    return i;
+  });
+
+  for (let i = urutanPiece.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = urutanPiece[i];
+
+    urutanPiece[i] = urutanPiece[j];
+    urutanPiece[j] = tmp;
+  }
+
+  parts.push(
+    "local " + vPieces + "={};local " + vPieceFn +
+    "={};" + urutanPiece.map(function (i) {
+      return vPieces + "[" + (i + 1) + "]=" +
+        luaLong(pieces[i].code);
+    }).join(";")
+  );
+  parts.push(
+    "local " + vOk + "=true;local " + vCek + ";" +
+    "for " + vI + "=1," + pieces.length + " do " +
+    vCek + "=" + vLs0 + "(" + vPieces + "[" + vI +
+    "]);if " + vCek + " then " + vCek + "=" + vCek +
+    "() end;if type(" + vCek +
+    ")~=[[function]] then " + vOk +
+    "=false;break end;" + vPieceFn + "[" + vI + "]=" +
+    vCek + " end;" +
+    ((native && macroAda(native)) ?
+      "if not " + vOk + " then " +
+      kodeWarn("line load") + ";return nil end" :
+      "if not " + vOk + " then local " + vFb + "=" +
+      vLs0 + "(" + luaLong(
+        "return function(...) " + src + " end"
+      ) + ");if " + vFb + " then " + vFb + "=" +
+      vFb + "() end;if type(" + vFb +
+      ")==[[function]] then return " + vFb +
+      "((table.unpack or unpack)(" + vArgs + ",1," +
+      vArgs + ".n)) end;" + kodeWarn("line load") +
+      ";return nil end")
+  );
+
   for (let awal = 0; awal < pieces.length; awal += 30) {
     const grup = pieces.slice(awal, awal + 30);
     const grupState = {
       n: 0,
       pakai: new Set([
         vArgs, vStateArg, vEnv, vLs0,
-        vSc0, vTc0, vFn, vErr, vPieceRet, vDecoy
+        vSc0, vTc0, vFn, vErr, vPieceRet, vDecoy,
+        vPieces, vPieceFn, vOk, vCek, vFb, vI
       ])
     };
     const entries = grup.map(function (piece, i) {
@@ -7034,22 +7317,6 @@ function buatLineSplit(src, pakaiState, native, opsi) {
       };
     });
     const isi = [];
-    const deklarasi = entries.slice();
-
-    for (let i = deklarasi.length - 1; i > 0; i--) {
-      const j = acak(0, i);
-      const tmp = deklarasi[i];
-
-      deklarasi[i] = deklarasi[j];
-      deklarasi[j] = tmp;
-    }
-
-    deklarasi.forEach(function (entry) {
-      isi.push(
-        "local " + entry.varName + "=" +
-        luaLong(entry.code)
-      );
-    });
 
     const vState = namaBaru(grupState);
     const cabangEntries = entries.slice();
@@ -7080,11 +7347,9 @@ function buatLineSplit(src, pakaiState, native, opsi) {
           " or table.concat~=" + vTc0 + " then " +
           kodeWarn("anti hook") +
           ";return nil end;" +
-          vFn + "," + vErr + "=" + vLs0 + "(" +
-          entry.varName + ");" +
-          "if " + vFn + " then " + vFn + "=" +
-          vFn + "() end;" +
-          "if not " + vFn + " then " +
+          vFn + "=" + vPieceFn + "[" +
+          entry.urutan + "];" +
+          "if type(" + vFn + ")~=[[function]] then " +
           kodeWarnErr("line load", vErr) +
           ";return nil end;" +
           vPieceRet + "=table.pack(" + vFn + "(" +
