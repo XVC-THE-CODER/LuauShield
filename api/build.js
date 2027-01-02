@@ -67,6 +67,9 @@ export async function POST(request) {
     );
   }
 
+  const permanent = body.permanent === true ||
+    ttl === 0;
+
   if (!Number.isInteger(ttl)) {
     ttl = 1800;
   }
@@ -77,10 +80,8 @@ export async function POST(request) {
   const meta = {
     parts: parts.length,
     secretHash: secretHash,
-    expires: Date.now() + ttl * 1000,
-    nextStep: 0,
-    nonce: "",
-    stateHash: "start"
+    expires: permanent ? 0 : Date.now() + ttl * 1000,
+    permanent: permanent
   };
 
   try {
