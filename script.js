@@ -29,8 +29,7 @@ const navHome         = document.getElementById("navHome");
 const navGenerate     = document.getElementById("navGenerate");
 const navMacros       = document.getElementById("navMacros");
 const letsStartBtn    = document.getElementById("letsStart");
-const themeDarkBtn    = document.getElementById("themeDark");
-const themeLightBtn   = document.getElementById("themeLight");
+const themeToggleBtn  = document.getElementById("themeToggle");
 
 let version = "v4";
 
@@ -630,7 +629,11 @@ function buatJunkFuse(namaState, vXor, jumlah, skala) {
   const parts = [];
 
   for (let i = 0; i < total; i++) {
-    parts.push(buatSatuJunk(i % 15));
+    if (i % 2 === 1) {
+      parts.push(buatSatuJunk(i % 4 === 1 ? 15 : 16));
+    } else {
+      parts.push(buatSatuJunk((i / 2) % 15));
+    }
   }
 
   return parts;
@@ -970,6 +973,98 @@ function buatJunkFuse(namaState, vXor, jumlah, skala) {
         "=0 end end";
     }
 
+
+    if (jenis === 15) {
+      const vA = namaBaru(namaState);
+      const vB = namaBaru(namaState);
+      const vC = namaBaru(namaState);
+      const cabang = 4 + Math.min(
+        8, Math.floor(putaran / 8)
+      );
+      let kode = "do local " + vA + "=" +
+        acak(10, 9999) + ";" +
+        "local " + vB + "=" +
+        xorAngka(vXor, acak(10, 999)) + ";" +
+        "local " + vC + "=0;";
+
+      for (let i = 0; i < cabang; i++) {
+        const prima = [3, 5, 7, 11, 13, 17, 19, 23][
+          acak(0, 7)
+        ];
+        const sisa = acak(0, prima - 1);
+        const isi = vB + "=(" + vB + "*" +
+          acak(3, 31) + "+" + acak(1, 97) +
+          ")%997;" + vC + "=" + vC + "+" +
+          acak(1, 9) + ";" +
+          "if " + vB + "%" + acak(2, 9) +
+          "==" + acak(0, 1) + " then " +
+          vB + "=(" + vB + "+" + vA +
+          ")%997 elseif " + vC + ">" +
+          acak(20, 80) + " then " +
+          vC + "=" + vC + "-" + acak(1, 9) +
+          " else " + vB + "=" + vB +
+          "-" + acak(1, 50) + " end";
+
+        if (i === 0) {
+          kode += "if " + vA + "%" + prima +
+            "==" + sisa + " then " + isi;
+        } else {
+          kode += " elseif " + vA + "%" + prima +
+            "==" + sisa + " then " + isi;
+        }
+      }
+
+      kode += " else " + vB + "=(" + vB + "*" +
+        acak(3, 17) + "+" + vC + ")%997;" +
+        "if " + vB + ">900 then " + vB + "=" +
+        vB + "-100 elseif " + vB + "<0 then " +
+        vB + "=" + vB + "+997 else " + vC +
+        "=" + vC + "+1 end end;" +
+        "if " + vB + "==12345 then " + vB +
+        "=0 elseif " + vC + "==54321 then " +
+        vC + "=0 else " + vA + "=" + vA +
+        "+1 end end";
+
+      return kode;
+    }
+
+    if (jenis === 16) {
+      const vA = namaBaru(namaState);
+      const vB = namaBaru(namaState);
+      const vI = namaBaru(namaState);
+      const vJ = namaBaru(namaState);
+      const luar = 4 + Math.min(
+        8, Math.floor(putaran / 8)
+      );
+      const dalam = 3 + Math.min(
+        6, Math.floor(putaran / 12)
+      );
+
+      return "do local " + vA + "=" +
+        xorAngka(vXor, acak(10, 999)) + ";" +
+        "local " + vB + "=0;" +
+        "for " + vI + "=1," + luar + " do " +
+        "for " + vJ + "=1," + dalam + " do " +
+        vA + "=(" + vA + "+" + vI + "*" + vJ +
+        "*" + acak(3, 29) + ")%997;" +
+        "if " + vA + "%" + acak(5, 13) +
+        "==" + acak(0, 3) + " then break end end;" +
+        "while " + vA + ">900 do " + vA + "=" +
+        vA + "-100 end;" +
+        "if " + vI + "%2==0 then " + vB + "=" +
+        vB + "+1 else " + vB + "=" + vB +
+        "+2 end end;" +
+        "repeat " + vB + "=" + vB + "-1;" +
+        vA + "=(" + vA + "+" + acak(3, 97) +
+        ")%997 until " + vB + "<=0;" +
+        "while " + vB + "<" + acak(3, 9) +
+        " do " + vB + "=" + vB + "+1;" +
+        "if " + vB + "==" + acak(10, 99) +
+        " then break end end;" +
+        "if " + vA + "==12345 then " + vA +
+        "=0 end end";
+    }
+
     const vA = namaBaru(namaState);
     const vB = namaBaru(namaState);
     const vI = namaBaru(namaState);
@@ -1071,7 +1166,7 @@ function testObfV1(src, enc, code) {
   return decodeBase91(enc) === src;
 }
 
-function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
+function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
   const native = ekstrakMacro(src);
 
   if (macroAda(native)) {
@@ -1079,7 +1174,7 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
       native.src, true, native
     );
     const code = buatObfV1(
-      lineCode, pakaiJunk, exeOnly, true
+      lineCode, pakaiJunk, exeOnly, true, opsi
     );
 
     return bungkusMacro(code, native, true);
@@ -1202,15 +1297,18 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg) {
     vText + "=[[]]"
   ].join(";");
 
-  const jumlahJunk = jumlahJunkSkala(
-    bytes.length, 8, 2048, 40
-  );
+  const skalaJunk =
+    (opsi && opsi.junkSkala) || bytes.length;
+  const jumlahJunk = (opsi && opsi.junkSkala)
+    ? jumlahJunkSkala(skalaJunk, 8, 6144, 120)
+    : jumlahJunkSkala(bytes.length, 8, 2048, 40);
   const grupJunk = [];
 
   if (pakaiJunk) {
     const vJunk = namaBaru(namaState);
     const junkList = buatJunkFuse(
-      namaState, vXor, jumlahJunk, bytes.length
+      namaState, vXor, jumlahJunk,
+      Math.min(skalaJunk, 16384)
     );
 
     junkList[0] =
@@ -2135,11 +2233,16 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vCalling, vTabelCharVM, vTamper
     ].join(",")
   );
-  const jumlahJunkVM = jumlahJunkSkala(
-    bytes.length, 8, 2048, 48
+  const jumlahJunkVM = ((opsi && opsi.junkSkala)
+    ? jumlahJunkSkala(opsi.junkSkala, 8, 8192, 110)
+    : jumlahJunkSkala(bytes.length, 8, 2048, 48)
   ) + junkBoost;
   const junkListVM = buatJunkFuse(
-    namaState, vXor, jumlahJunkVM, bytes.length
+    namaState, vXor, jumlahJunkVM,
+    Math.min(
+      (opsi && opsi.junkSkala) || bytes.length,
+      16384
+    )
   );
   const grupJunkVM = [];
 
@@ -2655,9 +2758,9 @@ function buatLoaderVM(
     namaState,
     vXor,
     jumlahJunkSkala(
-      skalaVM || 512, 8, 4096, guardian ? 56 : 36
+      skalaVM || 512, 8, 6144, guardian ? 120 : 36
     ),
-    Math.min(skalaVM || 512, 8192)
+    Math.min(skalaVM || 512, 16384)
   );
   const grupJunkLoader = [];
 
@@ -2729,7 +2832,7 @@ async function buatObfV2(
     };
     vmCode = buatVM(
       vm1Code, pakaiState, teksAcak(18), guardian,
-      { antiTamper: true, junkBoost: 32 }
+      { antiTamper: true, junkBoost: 32, junkSkala: vm1Code.length }
     );
   } else {
     vmCode = buatVM(srcVM, pakaiState, freezeKey);
@@ -2791,7 +2894,13 @@ async function buatObfV2(
     vmCode.length
   );
 
-  const code = buatObfV1(loader, pakaiJunk, exeOnly);
+  const code = buatObfV1(
+    loader, pakaiJunk, exeOnly, false,
+    {
+      junkSkala: (opsi && opsi.doubleVM)
+        ? vmCode.length : 0
+    }
+  );
 
   if (macroAda(native)) {
     return bungkusMacro(code, native, false);
@@ -3471,6 +3580,8 @@ function pisahArgumen(sig, buka, tutup) {
   const args = [];
   let awal = buka + 1;
   let bracket = 0;
+  let depth = 0;
+  let pendingDo = 0;
 
   if (buka + 1 === tutup) {
     return args;
@@ -3485,7 +3596,25 @@ function pisahArgumen(sig, buka, tutup) {
       teks === ")" || teks === "}" || teks === "]"
     ) {
       bracket -= 1;
-    } else if (teks === "," && bracket === 0) {
+    } else if (
+      teks === "function" || teks === "if" ||
+      teks === "repeat"
+    ) {
+      depth += 1;
+    } else if (teks === "for" || teks === "while") {
+      depth += 1;
+      pendingDo += 1;
+    } else if (teks === "do") {
+      if (pendingDo > 0) {
+        pendingDo -= 1;
+      } else {
+        depth += 1;
+      }
+    } else if (teks === "end" || teks === "until") {
+      depth -= 1;
+    } else if (
+      teks === "," && bracket === 0 && depth === 0
+    ) {
       args.push({ awal: awal, akhir: i - 1 });
       awal = i + 1;
     }
@@ -5677,9 +5806,30 @@ function bungkusMacro(code, macro, stateDummy) {
       const hasil = transformNative(
         entry.code, macro.map, vEnv
       );
+      let fnCode = hasil.code;
+
+      if (
+        entry.nama === "LS_JIT" ||
+        entry.nama === "LS_JIT_MAX"
+      ) {
+        const jumlahWrap =
+          entry.nama === "LS_JIT_MAX"
+            ? jumlahJunkSkala(
+                entry.code ? entry.code.length : 0,
+                10, 256, 32
+              )
+            : 4;
+        const junkWrap = buatJunkFuse(
+          namaState, vXor, jumlahWrap, 4096
+        );
+
+        fnCode = "(function() " +
+          junkWrap.join(";") + ";return " +
+          hasil.code + " end)()";
+      }
 
       setupBlok.push(
-        vReg + "[" + (i + 1) + "]=" + hasil.code +
+        vReg + "[" + (i + 1) + "]=" + fnCode +
         ";" + vEnv + "." + entry.slot + "=" +
         vReg + "[" + (i + 1) + "]"
       );
@@ -6824,7 +6974,7 @@ function pilihVersion(item) {
   } else if (version === "v1") {
     logConsole(
       "v1 selected, LS_PRECHECK, LS_ENCSTRING, " +
-      "LS_ENCFUNC, LS_NO_VIRTUALIZE"
+      "LS_ENCFUNC, LS_NO_VIRTUALIZE, LS_JIT, LS_JIT_MAX"
     );
   } else {
     logConsole(version + " selected");
@@ -6892,24 +7042,25 @@ function pilihPage(page) {
   tutupMenu();
 }
 
+let themeSekarang = "dark";
+
 function setTheme(theme) {
   const light = theme === "light";
+  themeSekarang = light ? "light" : "dark";
 
   if (document.body && document.body.classList) {
     document.body.classList.toggle("light", light);
   }
 
-  if (themeDarkBtn) {
-    themeDarkBtn.classList.toggle("active", !light);
-    themeDarkBtn.setAttribute(
-      "aria-pressed", light ? "false" : "true"
-    );
-  }
-
-  if (themeLightBtn) {
-    themeLightBtn.classList.toggle("active", light);
-    themeLightBtn.setAttribute(
+  if (themeToggleBtn) {
+    themeToggleBtn.classList.toggle("active", light);
+    themeToggleBtn.setAttribute(
       "aria-pressed", light ? "true" : "false"
+    );
+    themeToggleBtn.setAttribute(
+      "aria-label",
+      light ? "Light theme, tap for dark" :
+        "Dark theme, tap for light"
     );
   }
 
@@ -7111,17 +7262,12 @@ if (letsStartBtn) {
   });
 }
 
-if (themeDarkBtn) {
-  themeDarkBtn.addEventListener("click", function () {
-    setTheme("dark");
-    logConsole("dark theme selected");
-  });
-}
-
-if (themeLightBtn) {
-  themeLightBtn.addEventListener("click", function () {
-    setTheme("light");
-    logConsole("light theme selected");
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener("click", function () {
+    setTheme(
+      themeSekarang === "light" ? "dark" : "light"
+    );
+    logConsole(themeSekarang + " theme selected");
   });
 }
 
