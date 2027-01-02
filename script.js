@@ -3002,6 +3002,11 @@ async function buatObfV2(
       { antiTamper: true, junkBoost: 24 }
     );
 
+    logConsole("vm1 done, building vm2");
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 0);
+    });
+
     guardian = {
       keyName: teksAcak(18),
       share: randomSeed()
@@ -3013,10 +3018,19 @@ async function buatObfV2(
   } else {
     vmCode = buatVM(srcVM, pakaiState, freezeKey);
   }
+  const maxPart = 240000;
   const jumlahPart = Math.max(
     3,
-    Math.min(4, Math.ceil(vmCode.length / 60000))
+    Math.ceil(vmCode.length / maxPart)
   );
+
+  if (jumlahPart > 128) {
+    throw new Error(
+      "vm kegedean, " + vmCode.length +
+      " char, max " + (maxPart * 128) + " char"
+    );
+  }
+
   const ukuranPart = Math.ceil(
     vmCode.length / jumlahPart
   );
@@ -3027,40 +3041,105 @@ async function buatObfV2(
   }
 
   const secretHash = randomSeed();
-  const res = await fetch(
-    "https://" + domainWeb + "/api/build",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        parts: parts,
-        secretHash: secretHash,
-        ttl: 0,
-        permanent: true
-      })
+
+  async function kirimBuild(body) {
+    let errorTerakhir = null;
+
+    for (let coba = 1; coba <= 3; coba++) {
+      try {
+        const res = await fetch(
+          "https://" + domainWeb + "/api/build",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(body)
+          }
+        );
+
+        if (res.ok) {
+          return await res.json();
+        }
+
+        let detail = "";
+
+        try {
+          const dataError = await res.json();
+
+          detail = dataError.error || "";
+        } catch {
+          detail = "";
+        }
+
+        errorTerakhir = new Error(
+          "server responded " + res.status +
+          (detail ? ", " + detail.slice(0, 80) : "")
+        );
+
+        if (res.status !== 429 && res.status < 500) {
+          throw errorTerakhir;
+        }
+      } catch (e) {
+        if (
+          e && e.message &&
+          e.message.startsWith("server responded")
+        ) {
+          throw e;
+        }
+
+        errorTerakhir = e;
+      }
+
+      if (coba < 3) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, coba * 600);
+        });
+      }
     }
-  );
 
-  if (!res.ok) {
-    let detail = "";
-
-    try {
-      const dataError = await res.json();
-
-      detail = dataError.error || "";
-    } catch {
-      detail = "";
-    }
-
-    throw new Error(
-      "server responded " + res.status +
-      (detail ? ", " + detail.slice(0, 80) : "")
-    );
+    throw errorTerakhir ||
+      new Error("server ga bisa dihubungi");
   }
 
-  const data = await res.json();
+  logConsole(
+    "uploading " + parts.length +
+    " parts, one by one"
+  );
+
+  const start = await kirimBuild({
+    mode: "start",
+    secretHash: secretHash,
+    ttl: 0,
+    permanent: true,
+    totalParts: parts.length,
+    totalSize: vmCode.length
+  });
+
+  if (!start.id || !start.token) {
+    throw new Error("build id is missing");
+  }
+
+  for (let i = 0; i < parts.length; i++) {
+    logConsole(
+      "uploading part " + (i + 1) +
+      "/" + parts.length
+    );
+    await kirimBuild({
+      mode: "part",
+      id: start.id,
+      token: start.token,
+      index: i + 1,
+      part: parts[i]
+    });
+    parts[i] = "";
+  }
+
+  const data = await kirimBuild({
+    mode: "finish",
+    id: start.id,
+    token: start.token
+  });
 
   if (!data.id) {
     throw new Error("build id is missing");
@@ -6768,7 +6847,7 @@ function ubahStatement(stmt, map, vEnv) {
   }).join("") + suffix;
 }
 
-function buatLineSplit(src, pakaiState, native) {
+function buatLineSplit(src, pakaiState, native, opsi) {
   let statements = pisahStatement(src);
 
   if (statements.length === 0) {
@@ -6794,9 +6873,37 @@ function buatLineSplit(src, pakaiState, native) {
   const vRegNative = namaBaru(namaState);
   const parts = [];
 
-  const pieces = statements.map(function (stmt) {
+  const groupSize = Math.max(
+    1,
+    (opsi && opsi.group) || 1
+  );
+  const groups = [];
+  let groupNow = [];
+
+  statements.forEach(function (stmt) {
     const sig = sigLua(tokenLua(stmt));
-    const isi = ubahStatement(stmt, map, vEnv);
+    const isReturn = !!(
+      sig[0] && sig[0].text === "return"
+    );
+
+    groupNow.push(stmt);
+
+    if (isReturn || groupNow.length >= groupSize) {
+      groups.push(groupNow);
+      groupNow = [];
+    }
+  });
+
+  if (groupNow.length > 0) {
+    groups.push(groupNow);
+  }
+
+  const pieces = groups.map(function (group) {
+    const last = group[group.length - 1];
+    const sig = sigLua(tokenLua(last));
+    const isi = group.map(function (stmt) {
+      return ubahStatement(stmt, map, vEnv);
+    }).join(";");
 
     return {
       code: "return function(" + vEnv + ",...) " +
@@ -6981,16 +7088,52 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
 
 async function buatObfV4(src, pakaiJunk, exeOnly) {
   const native = ekstrakMacro(src);
-  const lineCode = buatLineSplit(
-    native.src, true, native
-  );
-  const v1Code = buatObfV1(
-    lineCode, pakaiJunk, false, true
-  );
-  const code = await buatObfV2(
-    v1Code, pakaiJunk, true, true,
-    { doubleVM: true, guardian: true }
-  );
+  let code = null;
+
+  if (!macroAda(native) && native.src.length > 60000) {
+    logConsole(
+      "large input mode, grouped line split " +
+      "+ double vm, chunk upload"
+    );
+    const lineCode = buatLineSplit(
+      native.src, true, native, { group: 50 }
+    );
+
+    code = await buatObfV2(
+      lineCode, pakaiJunk, true, true,
+      { doubleVM: true, guardian: true }
+    );
+  } else if (
+    !macroAda(native) && native.src.length > 12000
+  ) {
+    logConsole(
+      "large input mode, grouped line split " +
+      "+ v1 + double vm, chunk upload"
+    );
+    const lineCode = buatLineSplit(
+      native.src, true, native, { group: 20 }
+    );
+    const v1Code = buatObfV1(
+      lineCode, pakaiJunk, false, true
+    );
+
+    code = await buatObfV2(
+      v1Code, pakaiJunk, true, true,
+      { doubleVM: true, guardian: true }
+    );
+  } else {
+    const lineCode = buatLineSplit(
+      native.src, true, native
+    );
+    const v1Code = buatObfV1(
+      lineCode, pakaiJunk, false, true
+    );
+
+    code = await buatObfV2(
+      v1Code, pakaiJunk, true, true,
+      { doubleVM: true, guardian: true }
+    );
+  }
 
   const hasil = macroAda(native) ?
     bungkusMacro(code, native, false) :
