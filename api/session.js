@@ -281,9 +281,11 @@ async function handle(params) {
     return gone();
   }
 
-  const part = await readBlob(
-    "builds/" + id + "/part-" + step + ".txt"
-  );
+  const part = meta.keyOnly ?
+    String(meta.keySeed) :
+    await readBlob(
+      "builds/" + id + "/part-" + step + ".txt"
+    );
 
   if (part === null) {
     await burnSession(id, run, meta.parts);
