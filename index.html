@@ -3357,12 +3357,10 @@ function buatDecompressLZ(namaState) {
 }
 
 function identitasObf(versi, code) {
-  code = bungkusBarisBentukLuraph(code);
-
   if (versi === "v5") {
     return "-- This code was obfuscated by " +
       "LuauShield v5 [https://" + domainWeb +
-      "]\n\n\n" + code;
+      "]\n\n" + code;
   }
 
   return "-- this code was obfuscated by " +
@@ -3785,10 +3783,9 @@ function bungkusBentukLuraph(code, jumlahHandlerPaksa) {
     JSON.stringify("[ " + teksAcak(2) + "-)]")
   );
 
-  return bungkusBarisBentukLuraph(
-    "return setmetatable({" + entries.join(",") +
-    "},{}):" + entry + "()(...);"
-  );
+  return "return setmetatable({" +
+    entries.join(",") +
+    "},{}):" + entry + "()(...);";
 }
 
 // LuauShield crypto core for v5
@@ -4340,11 +4337,11 @@ function buatObfV1(src, pakaiJunk, stateArg, opsi) {
     vCrypto + "=nil";
   const blokBuka = pakaiSegel ?
     "local " + vP1 + "=string.find(" + vText +
-    "," + luaLong("\n") + ",1,true);" +
+    "," + "string.char(10)" + ",1,true);" +
     "local " + vP2 + "=string.find(" + vText +
-    "," + luaLong("\n") + "," + vP1 + "+1,true);" +
+    "," + "string.char(10)" + "," + vP1 + "+1,true);" +
     "local " + vP3 + "=string.find(" + vText +
-    "," + luaLong("\n") + "," + vP2 + "+1,true);" +
+    "," + "string.char(10)" + "," + vP2 + "+1,true);" +
     "if not " + vP1 + " or not " + vP2 +
     " or not " + vP3 + " then " +
     kodeWarn("v1 load") + ";return 0 end;" +
@@ -9887,9 +9884,9 @@ function bungkusMacro(code, macro, stateDummy) {
         luaLong("[LuauShield] LS-" + kodeErr) +
         ",0) end;" +
         "local " + vP1 + "=string.find(" + vOuter +
-        "," + luaLong("\n") + ",1,true);" +
+        "," + "string.char(10)" + ",1,true);" +
         "local " + vP2 + "=string.find(" + vOuter +
-        "," + luaLong("\n") + "," + vP1 + "+1,true);" +
+        "," + "string.char(10)" + "," + vP1 + "+1,true);" +
         "if not " + vP1 + " or not " + vP2 +
         " then " + kodeWarn(entry.jenis) + ";error(" +
         luaLong("[LuauShield] LS-" + kodeErr) +
