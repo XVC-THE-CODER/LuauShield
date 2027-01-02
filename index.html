@@ -1944,6 +1944,549 @@ end</pre>
     </main>
 
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-    <script type="module" src="script.js"></script>
+    <script type="module">
+import { buatObf } from "./script.js";
+
+const input           = document.getElementById("input");
+const output          = document.getElementById("output");
+const consoleEl       = document.getElementById("consoleLog");
+const buatBtn         = document.getElementById("buat");
+const buatLabel       = document.getElementById("buatLabel");
+const buatSpinner     = document.getElementById("buatSpinner");
+const junk            = document.getElementById("junk");
+const compressCheckbox =
+  document.getElementById("compress");
+const copyBtn         = document.getElementById("copy");
+const tabInput        = document.getElementById("tabInput");
+const tabOutput       = document.getElementById("tabOutput");
+const tabSetting      = document.getElementById("tabSetting");
+const panelInput      = document.getElementById("panelInput");
+const panelOutput     = document.getElementById("panelOutput");
+const panelSetting    = document.getElementById("panelSetting");
+const versionDropdown = document.getElementById("versionDropdown");
+const versionBtn      = document.getElementById("versionBtn");
+const versionMenu     = document.getElementById("versionMenu");
+const versionValue    = document.getElementById("versionValue");
+const versionItems    = document.querySelectorAll("[data-version]");
+const downloadBtn     = document.getElementById("download");
+const menuBtn         = document.getElementById("menuBtn");
+const drawer          = document.getElementById("drawer");
+const drawerOverlay   = document.getElementById("drawerOverlay");
+const closeDrawerBtn  = document.getElementById("closeDrawer");
+const pageHome        = document.getElementById("pageHome");
+const pageGenerate    = document.getElementById("pageGenerate");
+const pageMacros      = document.getElementById("pageMacros");
+const navHome         = document.getElementById("navHome");
+const navGenerate     = document.getElementById("navGenerate");
+const navMacros       = document.getElementById("navMacros");
+const letsStartBtn    = document.getElementById("letsStart");
+const themeToggleBtn  = document.getElementById("themeToggle");
+
+let version = "v5";
+
+let obfRunning = false;
+
+function animasiUlang(el, nama) {
+  if (!el || !el.classList) {
+    return;
+  }
+
+  el.classList.remove(nama);
+  void el.offsetWidth;
+  el.classList.add(nama);
+}
+
+function logConsole(message, kind) {
+  if (!consoleEl) {
+    return;
+  }
+
+  const time = new Date().toLocaleTimeString(
+    "en-GB", { hour12: false }
+  );
+  const text = "[" + time + "] " + message;
+
+  if (document.createElement) {
+    const line = document.createElement("div");
+
+    line.className = "console-line" +
+      (kind ? " " + kind : "");
+    line.textContent = text;
+    consoleEl.appendChild(line);
+  } else {
+    consoleEl.textContent += text + "\n";
+  }
+
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+function setObfLoading(loading) {
+  obfRunning = loading;
+
+  if (buatBtn) {
+    buatBtn.disabled = loading;
+    buatBtn.classList.toggle("loading", loading);
+    buatBtn.setAttribute(
+      "aria-busy", loading ? "true" : "false"
+    );
+  }
+
+  if (loading) {
+    animasiUlang(buatBtn, "anim-pop");
+  }
+
+  if (buatLabel) {
+    buatLabel.textContent = loading ?
+      "Obfuscating..." : "Obfuscated";
+  }
+
+  if (buatSpinner) {
+    buatSpinner.hidden = !loading;
+  }
+}
+
+function pilihTab(nama) {
+  const tabs = [
+    ["input", tabInput, panelInput],
+    ["output", tabOutput, panelOutput],
+    ["setting", tabSetting, panelSetting]
+  ];
+
+  tabs.forEach(function (tab) {
+    const aktif = tab[0] === nama;
+
+    tab[1].classList.toggle("active", aktif);
+    tab[1].setAttribute(
+      "aria-selected",
+      aktif ? "true" : "false"
+    );
+    tab[2].hidden = !aktif;
+  });
+}
+
+function salinManual() {
+  output.select();
+
+  document.execCommand("copy");
+}
+
+function copyOutput() {
+  if (!output.value) {
+    return;
+  }
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(output.value)
+      .then(function () {})
+      .catch(salinManual);
+  } else {
+    salinManual();
+  }
+}
+
+function tutupVersion() {
+  versionMenu.hidden = true;
+  versionDropdown.classList.remove("open");
+  versionBtn.setAttribute("aria-expanded", "false");
+}
+
+function toggleVersion() {
+  if (versionMenu.hidden) {
+    versionMenu.hidden = false;
+    versionDropdown.classList.add("open");
+    versionBtn.setAttribute("aria-expanded", "true");
+  } else {
+    tutupVersion();
+  }
+}
+
+function pilihVersion(item) {
+  version = item.dataset.version;
+  versionValue.textContent = version;
+  animasiUlang(versionValue, "anim-pop");
+
+  versionItems.forEach(function (x) {
+    const aktif = x === item;
+
+    x.classList.toggle("selected", aktif);
+    x.setAttribute(
+      "aria-selected",
+      aktif ? "true" : "false"
+    );
+
+    const tick = x.querySelector(".tick");
+
+    if (tick) {
+      tick.textContent = aktif ? "✓" : "";
+    }
+  });
+
+  tutupVersion();
+}
+
+function bukaMenu() {
+  if (drawer) {
+    drawer.classList.add("open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
+
+  if (drawerOverlay) {
+    drawerOverlay.hidden = false;
+  }
+
+  if (menuBtn) {
+    menuBtn.setAttribute("aria-expanded", "true");
+  }
+}
+
+function tutupMenu() {
+  if (drawer) {
+    drawer.classList.remove("open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+
+  if (drawerOverlay) {
+    drawerOverlay.hidden = true;
+  }
+
+  if (menuBtn) {
+    menuBtn.setAttribute("aria-expanded", "false");
+  }
+}
+
+function pilihPage(page) {
+  const pages = {
+    home: pageHome,
+    generate: pageGenerate,
+    macros: pageMacros
+  };
+  const navs = {
+    home: navHome,
+    generate: navGenerate,
+    macros: navMacros
+  };
+
+  Object.keys(pages).forEach(function (key) {
+    if (pages[key]) {
+      pages[key].hidden = key !== page;
+    }
+
+    if (key === page) {
+      animasiUlang(pages[key], "anim-masuk");
+    }
+
+    if (navs[key]) {
+      navs[key].classList.toggle(
+        "active", key === page
+      );
+      navs[key].setAttribute(
+        "aria-current",
+        key === page ? "page" : "false"
+      );
+    }
+  });
+
+  tutupMenu();
+}
+
+let themeSekarang = "dark";
+
+function setTheme(theme) {
+  const light = theme === "light";
+  themeSekarang = light ? "light" : "dark";
+  animasiUlang(themeToggleBtn, "anim-pop");
+
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle("light", light);
+  }
+
+  if (themeToggleBtn) {
+    themeToggleBtn.classList.toggle("active", light);
+    themeToggleBtn.setAttribute(
+      "aria-pressed", light ? "true" : "false"
+    );
+    themeToggleBtn.setAttribute(
+      "aria-label",
+      light ? "Light theme, tap for dark" :
+        "Dark theme, tap for light"
+    );
+  }
+
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("ls-theme", theme);
+    }
+  } catch {}
+}
+
+function downloadOutput() {
+  if (!output.value) {
+    return;
+  }
+
+  const name = "luau-shield-" + version + ".lua";
+  const blob = new Blob(
+    [output.value],
+    { type: "text/plain;charset=utf-8" }
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = name;
+
+  if (document.body && document.body.appendChild) {
+    document.body.appendChild(link);
+  }
+
+  link.click();
+
+  if (link.remove) {
+    link.remove();
+  }
+
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+  }, 1000);
+
+}
+
+buatBtn.addEventListener(
+  "click",
+  async function () {
+    if (obfRunning) {
+      return;
+    }
+
+    const activeVersion = version;
+
+    if (!input.value.trim()) {
+      output.value = "";
+      pilihTab("input");
+      logConsole(
+        activeVersion + " failed, input is empty",
+        "error"
+      );
+      return;
+    }
+
+    setObfLoading(true);
+    logConsole(activeVersion + " started");
+
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 30);
+    });
+
+    let code = "";
+
+    try {
+      const pakaiCompress = !!(
+        compressCheckbox && compressCheckbox.checked
+      );
+
+      if (pakaiCompress) {
+        logConsole("compress on");
+      }
+
+      code = await buatObf(activeVersion, input.value, {
+        junk: junk.checked,
+        compress: pakaiCompress,
+        log: logConsole
+      });
+    } catch (e) {
+      output.value = "";
+      pilihTab("input");
+
+      if (e.message &&
+          e.message.startsWith("LS_")) {
+        logConsole(
+          activeVersion + " failed, " + e.message,
+          "error"
+        );
+      } else if (version === "v2" ||
+                 version === "v3" ||
+                 version === "v4" ||
+                 version === "v5") {
+        logConsole(
+          activeVersion + " failed, server key " +
+          "could not be reached, " + e.message,
+          "error"
+        );
+      } else {
+        logConsole(
+          activeVersion + " failed, obfuscation " +
+          "test failed",
+          "error"
+        );
+      }
+
+      setObfLoading(false);
+      return;
+    }
+
+    if (!code) {
+      logConsole(
+        activeVersion + " failed, version is not ready",
+        "error"
+      );
+      setObfLoading(false);
+      return;
+    }
+
+    output.value = code;
+    pilihTab("output");
+    logConsole(
+      activeVersion + " finished, output is ready",
+      "success"
+    );
+
+    if (version === "v2" || version === "v3" ||
+        version === "v4" || version === "v5") {
+      logConsole(
+        "vm inside output, web key every run"
+      );
+    }
+
+    setObfLoading(false);
+  }
+);
+
+copyBtn.addEventListener("click", copyOutput);
+
+if (downloadBtn) {
+  downloadBtn.addEventListener("click", downloadOutput);
+}
+
+if (menuBtn) {
+  menuBtn.addEventListener("click", bukaMenu);
+}
+
+if (closeDrawerBtn) {
+  closeDrawerBtn.addEventListener("click", tutupMenu);
+}
+
+if (drawerOverlay) {
+  drawerOverlay.addEventListener("click", tutupMenu);
+}
+
+if (navHome) {
+  navHome.addEventListener("click", function () {
+    pilihPage("home");
+  });
+}
+
+if (navGenerate) {
+  navGenerate.addEventListener("click", function () {
+    pilihPage("generate");
+  });
+}
+
+if (navMacros) {
+  navMacros.addEventListener("click", function () {
+    pilihPage("macros");
+  });
+}
+
+if (letsStartBtn) {
+  letsStartBtn.addEventListener("click", function () {
+    pilihPage("generate");
+  });
+}
+
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener("click", function () {
+    setTheme(
+      themeSekarang === "light" ? "dark" : "light"
+    );
+  });
+}
+
+document.getElementById("hapus").addEventListener(
+  "click",
+  function () {
+    input.value  = "";
+    output.value = "";
+    pilihTab("input");
+    input.focus();
+  }
+);
+
+document.getElementById("upload").addEventListener(
+  "click",
+  function () {
+    document.getElementById("fileInput").click();
+  }
+);
+
+document.getElementById("fileInput").addEventListener(
+  "change",
+  async function (event) {
+    const file = event.target.files &&
+      event.target.files[0];
+
+    if (!file) {
+      return;
+    }
+
+    try {
+      input.value = await file.text();
+      pilihTab("input");
+    } catch {}
+
+    event.target.value = "";
+  }
+);
+
+tabInput.addEventListener("click", function () {
+  pilihTab("input");
+});
+
+tabOutput.addEventListener("click", function () {
+  pilihTab("output");
+});
+
+tabSetting.addEventListener("click", function () {
+  pilihTab("setting");
+});
+
+versionBtn.addEventListener("click", toggleVersion);
+
+versionItems.forEach(function (item) {
+  item.addEventListener("click", function () {
+    pilihVersion(item);
+  });
+});
+
+document.addEventListener("click", function (event) {
+  if (!versionDropdown.contains(event.target)) {
+    tutupVersion();
+  }
+});
+
+document.addEventListener("keydown", function (event) {
+  if (event.key === "Escape") {
+    tutupVersion();
+    tutupMenu();
+  }
+});
+
+if (typeof lucide !== "undefined" &&
+    lucide.createIcons) {
+  lucide.createIcons();
+}
+
+let themeAwal = "dark";
+
+try {
+  if (typeof localStorage !== "undefined") {
+    themeAwal =
+      localStorage.getItem("ls-theme") || "dark";
+  }
+} catch {}
+
+setTheme(themeAwal === "light" ? "light" : "dark");
+pilihPage("home");
+    </script>
   </body>
 </html>
