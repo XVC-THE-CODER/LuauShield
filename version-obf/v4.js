@@ -1384,12 +1384,12 @@ function buatDecompressLZ(namaState) {
 function identitasObf(versi, code) {
   if (versi === "v5") {
     return "-- This code was obfuscated by " +
-      "LuauShield v5 [https://" + domainWeb +
+      "kingfuscator v5 [https://" + domainWeb +
       "]\n\n" + code;
   }
 
   return "-- this code was obfuscated by " +
-    "LuauShield " + versi + " ( https://" +
+    "kingfuscator " + versi + " ( https://" +
     domainWeb + " )\n\n" + code;
 }
 
