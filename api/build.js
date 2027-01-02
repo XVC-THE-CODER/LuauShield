@@ -1,5 +1,5 @@
 import { del, get, put } from "@vercel/blob";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -94,6 +94,10 @@ export async function POST(request) {
   }
 
   try {
+    if (body && body.mode === "keygen") {
+      return await handleKeygen(body);
+    }
+
     if (body && body.mode === "start") {
       return await handleStart(body);
     }
@@ -114,6 +118,33 @@ export async function POST(request) {
       500
     );
   }
+}
+
+async function handleKeygen(body) {
+  const secretHash = body.secretHash;
+
+  if (!validSecret(secretHash)) {
+    return errorJson("secret ga valid", 400);
+  }
+
+  const id = randomBytes(16).toString("hex");
+  const seed = randomInt(0, 4294967296);
+  const meta = {
+    parts: 1,
+    keyOnly: true,
+    keySeed: seed,
+    secretHash: secretHash,
+    expires: 0,
+    permanent: true,
+    created: Date.now()
+  };
+
+  await putJson(metaPath(id), meta, false);
+
+  return Response.json(
+    { id: id, seed: seed },
+    { headers: cors }
+  );
 }
 
 async function handleStart(body) {
