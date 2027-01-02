@@ -1225,7 +1225,8 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
   const encRaw = encodeBase91(reversed);
   let enc = encRaw;
 
-  if (pakaiJunk) {
+  if (pakaiJunk &&
+      !(opsi && opsi.quoteMix === false)) {
     let mixed = "";
     let i = 0;
 
@@ -1333,16 +1334,22 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
 
   const skalaJunk =
     (opsi && opsi.junkSkala) || bytes.length;
-  const jumlahJunk = (opsi && opsi.junkSkala)
-    ? jumlahJunkSkala(skalaJunk, 8, 6144, 120)
-    : jumlahJunkSkala(bytes.length, 8, 2048, 40);
+  const jumlahJunk = (opsi &&
+      Number.isInteger(opsi.junkCount))
+    ? opsi.junkCount
+    : (opsi && opsi.junkSkala)
+      ? jumlahJunkSkala(skalaJunk, 8, 6144, 120)
+      : jumlahJunkSkala(bytes.length, 8, 2048, 40);
   const grupJunk = [];
 
   if (pakaiJunk) {
     const vJunk = namaBaru(namaState);
     const junkList = buatJunkFuse(
       namaState, vXor, jumlahJunk,
-      Math.min(skalaJunk, 16384)
+      Math.min(
+        (opsi && opsi.junkSkalaCap) || skalaJunk,
+        16384
+      )
     );
 
     junkList[0] =
@@ -1696,6 +1703,8 @@ function decryptVM(enc, key) {
 function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   freezeKey = freezeKey || teksAcak(18);
   const antiTamper = !!(opsi && opsi.antiTamper);
+  const compact = !!(opsi && opsi.compact);
+  const ukuranChunk = compact ? 8192 : 1024;
   const junkBoost = (opsi && opsi.junkBoost) || 0;
   const bytes = Array.from(new TextEncoder().encode(src));
   const seed = (opsi && opsi.webKey) ?
@@ -1716,8 +1725,8 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
 
   const chunks = [];
 
-  for (let i = 0; i < enc.length; i += 1024) {
-    chunks.push(enc.slice(i, i + 1024));
+  for (let i = 0; i < enc.length; i += ukuranChunk) {
+    chunks.push(enc.slice(i, i + ukuranChunk));
   }
 
   const namaOpcode = [
@@ -1836,11 +1845,15 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const aEnc = encArray(aArray, kunciA);
   const bEnc = encArray(bArray, kunciB);
   const nEnc = encArray(nArray, kunciN);
-  const chunkEnc = chunks.map(function (chunk) {
-    return chunk.map(function (byte) {
-      return byte ^ kunciChunk;
+  const chunkEnc = compact ?
+    chunks.map(function (chunk) {
+      return encodeBase91(chunk);
+    }) :
+    chunks.map(function (chunk) {
+      return chunk.map(function (byte) {
+        return byte ^ kunciChunk;
+      });
     });
-  });
 
   const domainHash = hashTeks(domainWeb);
   const target = (seed - domainHash + 4294967296) %
@@ -1897,10 +1910,17 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const vTamperFn = namaBaru(namaState);
   const vTamperInfo = namaBaru(namaState);
   const vTranslateVMFn = namaBaru(namaState);
+  const vMap = namaBaru(namaState);
+  const vPow = namaBaru(namaState);
+  const vAlpha = namaBaru(namaState);
 
-  const chunkText = chunkEnc.map(function (chunk) {
-    return "{" + chunk.join(",") + "}";
-  }).join(",");
+  const chunkText = compact ?
+    chunkEnc.map(function (chunk) {
+      return luaLong(chunk);
+    }).join(",") :
+    chunkEnc.map(function (chunk) {
+      return "{" + chunk.join(",") + "}";
+    }).join(",");
 
   const blokArray = [
     vR + "={}",
@@ -1918,11 +1938,17 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     " or #" + vChunk + "~=" + chunks.length +
     " then return " + vRem + "(715) end;" +
     "for " + vI + "=1,#" + vChunk + " do " +
-    "if type(" + vChunk + "[" + vI +
-    "])~=[[table]] or #" + vChunk + "[" + vI +
-    "]==0 or #" + vChunk + "[" + vI +
-    "]>1024 then return " + vRem +
-    "(712) end end";
+    (compact ?
+      "if type(" + vChunk + "[" + vI +
+      "])~=[[string]] or #" + vChunk + "[" + vI +
+      "]==0 or #" + vChunk + "[" + vI +
+      "]>11000 then return " + vRem +
+      "(712) end end" :
+      "if type(" + vChunk + "[" + vI +
+      "])~=[[table]] or #" + vChunk + "[" + vI +
+      "]==0 or #" + vChunk + "[" + vI +
+      "]>1024 then return " + vRem +
+      "(712) end end");
 
   const blokDecodeArray = [
     "for " + vI + "=1,#" + vOp + " do " +
@@ -1934,7 +1960,8 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vB + "[" + vI + "]," + kunciB + ");" +
       vN + "[" + vI + "]=" + vXor + "(" +
       vN + "[" + vI + "]," + kunciN + ") end",
-    "for " + vI + "=1,#" + vChunk + " do " +
+    compact ? vChunk + "=" + vChunk :
+      "for " + vI + "=1,#" + vChunk + " do " +
       "for " + vJ + "=1,#" + vChunk + "[" + vI +
       "] do " + vChunk + "[" + vI + "][" + vJ +
       "]=" + vXor + "(" + vChunk + "[" + vI +
@@ -2032,6 +2059,14 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "for " + vI + "=0,255 do " +
     vTabelCharVM + "[" + vI + "]=string.char(" +
     vI + ") end;" +
+    (compact ?
+      vAlpha + "=" + luaLong(alphabet91) + ";" +
+      vMap + "={};" +
+      "for " + vI + "=1,#" + vAlpha + " do " +
+      vMap + "[string.byte(" + vAlpha + "," +
+      vI + ")]=" + vI + "-1 end;" +
+      vPow + "={1,2,4,8,16,32,64,128,256,512," +
+      "1024,2048,4096,8192,16384};" : "") +
     vPc + "=" + posOf[0];
 
   let arrayHash = 5381;
@@ -2209,22 +2244,69 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const vK    = namaBaru(namaState);
   const vC    = namaBaru(namaState);
   const vByte = namaBaru(namaState);
+  const vAcc = namaBaru(namaState);
+  const vBits = namaBaru(namaState);
+  const vVal = namaBaru(namaState);
+  const vDone = namaBaru(namaState);
+  const vD = namaBaru(namaState);
 
-  const blokPcStep =
-    vLangkah + "=" + vLangkah + "+1;" +
-    "if " + vLangkah + ">" + vBatas +
-    " then " + vRem + "(711) " +
-    "elseif type(" + vPc + ")~=[[number]] or " +
-    vPc + "<1 or " + vPc + ">#" + vOp +
-    " then " + vRem + "(715) " +
-    "else " +
-    "local " + vKode + "=" + vOp + "[" + vPc + "];" +
-    "if " + vKode + "==" + opcode.init + " then " +
-    "if " + vA + "[" + vPc + "]~=5381 then " +
-    vRem + "(715) else " +
-    vR + "[2]=" + vA + "[" + vPc + "];" +
-    vR + "[1]=[[]];" +
-    vPc + "=" + vN + "[" + vPc + "] end " +
+  function emitCompact() {
+    return vDone + "=" + vDone + "+1;" +
+      "local " + vPos + "=" + vBase + "+" +
+      vDone + ";" +
+      "local " + vK + "=" + vKey + "[(" +
+      vPos + "-1)%32+1];" +
+      "local " + vByte + "=(" +
+      vC + "-" + vK + "-" + vPos + "*17-" +
+      vStream + ")%256;" +
+      vStream + "=(" + vStream + "*33+" +
+      vC + "+" + vK + ")%256;" +
+      vR + "[2]=(" + vR + "[2]*33+" +
+      vByte + ")%4294967296;" +
+      vOut + "[#" + vOut + "+1]=" +
+      vTabelCharVM + "[" + vByte + "]";
+  }
+
+  const blokDecrypt = compact ?
+    "elseif " + vKode + "==" + opcode.decrypt +
+    " then " +
+    "local " + vIsi + "=" + vChunk + "[" +
+    vA + "[" + vPc + "]];" +
+    "if type(" + vIsi + ")~=[[string]] or #" +
+    vIsi + "==0 or #" + vIsi + ">11000 then " +
+    vRem + "(712) else " +
+    "local " + vOut + "={};" +
+    "local " + vBase + "=(" +
+    vA + "[" + vPc + "]-1)*8192;" +
+    "local " + vDone + "=0;" +
+    "local " + vAcc + "=0;" +
+    "local " + vBits + "=0;" +
+    "local " + vVal + "=-1;" +
+    "for " + vI + "=1,#" + vIsi + " do " +
+    "local " + vD + "=" + vMap +
+    "[string.byte(" + vIsi + "," + vI + ")];" +
+    "if " + vD + "==nil then " + vRem +
+    "(712) elseif " + vVal + "<0 then " +
+    vVal + "=" + vD + " else " +
+    vVal + "=" + vVal + "+" + vD + "*91;" +
+    vAcc + "=" + vAcc + "+" + vVal + "*" +
+    vPow + "[" + vBits + "+1];" +
+    "if " + vVal + "%8192>88 then " +
+    vBits + "=" + vBits + "+13 else " +
+    vBits + "=" + vBits + "+14 end;" +
+    "while " + vBits + ">=8 do " +
+    "local " + vC + "=" + vAcc + "%256;" +
+    vAcc + "=math.floor(" + vAcc + "/256);" +
+    vBits + "=" + vBits + "-8;" +
+    emitCompact() + " end;" +
+    vVal + "=-1 end end;" +
+    "if " + vVal + ">=0 then " +
+    "local " + vC + "=(" + vAcc + "+" + vVal +
+    "*" + vPow + "[" + vBits + "+1])%256;" +
+    emitCompact() + " end;" +
+    vR + "[" + vB + "[" + vPc + "]]=" +
+    "table.concat(" + vOut + ");" +
+    vPc + "=" + vN + "[" + vPc + "] end " :
     "elseif " + vKode + "==" + opcode.decrypt +
     " then " +
     "local " + vIsi + "=" + vChunk + "[" +
@@ -2251,7 +2333,24 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     vTabelCharVM + "[" + vByte + "] end;" +
     vR + "[" + vB + "[" + vPc + "]]=" +
     "table.concat(" + vOut + ");" +
+    vPc + "=" + vN + "[" + vPc + "] end ";
+
+  const blokPcStep =
+    vLangkah + "=" + vLangkah + "+1;" +
+    "if " + vLangkah + ">" + vBatas +
+    " then " + vRem + "(711) " +
+    "elseif type(" + vPc + ")~=[[number]] or " +
+    vPc + "<1 or " + vPc + ">#" + vOp +
+    " then " + vRem + "(715) " +
+    "else " +
+    "local " + vKode + "=" + vOp + "[" + vPc + "];" +
+    "if " + vKode + "==" + opcode.init + " then " +
+    "if " + vA + "[" + vPc + "]~=5381 then " +
+    vRem + "(715) else " +
+    vR + "[2]=" + vA + "[" + vPc + "];" +
+    vR + "[1]=[[]];" +
     vPc + "=" + vN + "[" + vPc + "] end " +
+    blokDecrypt +
     "elseif " + vKode + "==" + opcode.concat +
     " then " +
     "if type(" + vR + "[" + vA + "[" + vPc +
@@ -2386,17 +2485,22 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vHash, vSeed, vState, vStream,
       vPc, vI, vJ, vRet, vLs0, vSc0, vTc0,
       vRem, vSehat, vLangkah, vBatas,
-      vCalling, vTabelCharVM, vTamper, vTranslateVMFn
+      vCalling, vTabelCharVM, vTamper, vTranslateVMFn,
+      vMap, vPow, vAlpha
     ].join(",")
   );
-  const jumlahJunkVM = ((opsi && opsi.junkSkala)
-    ? jumlahJunkSkala(opsi.junkSkala, 8, 8192, 110)
-    : jumlahJunkSkala(bytes.length, 8, 2048, 48)
-  ) + junkBoost;
+  const jumlahJunkVM = (opsi &&
+      Number.isInteger(opsi.junkCount))
+    ? opsi.junkCount
+    : ((opsi && opsi.junkSkala)
+      ? jumlahJunkSkala(opsi.junkSkala, 8, 8192, 110)
+      : jumlahJunkSkala(bytes.length, 8, 2048, 48)
+    ) + junkBoost;
   const junkListVM = buatJunkFuse(
     namaState, vXor, jumlahJunkVM,
     Math.min(
-      (opsi && opsi.junkSkala) || bytes.length,
+      (opsi && opsi.junkSkalaCap) ||
+        (opsi && opsi.junkSkala) || bytes.length,
       16384
     )
   );
@@ -2719,8 +2823,16 @@ function buatLoaderVM(
 
     (guardian ?
       buatGuardian(
-        guardian, namaState, vXor, vGenFreeze, vState
-      ) : "");
+        Array.isArray(guardian) ? guardian[0] : guardian,
+        namaState, vXor, vGenFreeze, vState
+      ) +
+      (Array.isArray(guardian) ?
+        guardian.slice(1).map(function (g) {
+          return "if " + vGenFreeze + " then " +
+            vGenFreeze + "[ " + luaLong(g.keyName) +
+            " ]={key=" + xorAngka(vXor, g.share) +
+            ",vkey=" + vState + ".vkey,used=false} end;";
+        }).join("") : "") : "");
 
   const blokTranslateLoader =
     vAntiFn + "=function() " +
@@ -3007,10 +3119,15 @@ function buatLoaderVM(
   const junkListLoader = buatJunkFuse(
     namaState,
     vXor,
-    jumlahJunkSkala(
-      skalaVM || 512, 8, 6144, guardian ? 120 : 36
-    ),
-    Math.min(skalaVM || 512, 16384)
+    (opsi && Number.isInteger(opsi.junkCount)) ?
+      opsi.junkCount :
+      jumlahJunkSkala(
+        skalaVM || 512, 8, 6144, guardian ? 120 : 36
+      ),
+    Math.min(
+      (opsi && opsi.junkSkalaCap) || skalaVM || 512,
+      16384
+    )
   );
   const grupJunkLoader = [];
 
@@ -3157,7 +3274,9 @@ async function buatObfV2(
       srcVM, pakaiState, freezeKey, null,
       {
         antiTamper: true,
-        junkBoost: 24,
+        compact: true,
+        junkCount: 6,
+        junkSkalaCap: 1024,
         webKey: {
           seed: keyData.seed,
           keyName: vmKeyName
@@ -3165,23 +3284,58 @@ async function buatObfV2(
       }
     );
 
-    logConsole("vm1 done, building vm2");
+    logConsole("vm1 done, split 2, building vm2");
     await new Promise(function (resolve) {
       setTimeout(resolve, 0);
     });
 
-    guardian = {
-      keyName: teksAcak(18),
-      share: randomSeed()
-    };
-    vmCode = buatVM(
-      vm1Code, pakaiState, teksAcak(18), guardian,
-      { antiTamper: true, junkBoost: 32, junkSkala: vm1Code.length }
+    const tengahVM1 = Math.ceil(vm1Code.length / 2);
+    const belahVM1 = [
+      vm1Code.slice(0, tengahVM1),
+      vm1Code.slice(tengahVM1)
+    ];
+    const guardians = [
+      { keyName: teksAcak(18), share: randomSeed() },
+      { keyName: teksAcak(18), share: randomSeed() }
+    ];
+    const vm2Belahan = belahVM1.map(
+      function (belahan, i) {
+        return buatVM(
+          "return " + luaLong(belahan),
+          pakaiState, freezeKey, guardians[i],
+          {
+            antiTamper: true,
+            compact: true,
+            junkCount: 6,
+            junkSkalaCap: 1024
+          }
+        );
+      }
     );
+    const resetFreeze =
+      "do local g=(getgenv and getgenv()) or _G;" +
+      "local t=g and g[ " + luaLong(freezeKey) +
+      " ];if type(t)==[[table]] then t.done=false end end;";
+
+    guardian = guardians;
+    vmCode =
+      "local a=(function(...) " + vm2Belahan[0] +
+      " end)(...);" + resetFreeze +
+      "local b=(function(...) " + vm2Belahan[1] +
+      " end)(...);" + resetFreeze +
+      "if type(a)~=[[string]] or " +
+      "type(b)~=[[string]] then return 0 end;" +
+      "local f=(loadstring or load)(a..b);" +
+      "a=nil;b=nil;" +
+      "if not f then return 0 end;" +
+      "return f(...)";
   } else {
     vmCode = buatVM(
       srcVM, pakaiState, freezeKey, null,
       {
+        compact: true,
+        junkCount: 6,
+        junkSkalaCap: 1024,
         webKey: {
           seed: keyData.seed,
           keyName: vmKeyName
@@ -3193,12 +3347,17 @@ async function buatObfV2(
   const loader = buatLoaderVM(
     keyData.id, secretHash, pakaiState, freezeKey,
     guardian, vmCode.length,
-    { vmCode: vmCode, vmKeyName: vmKeyName }
+    {
+      vmCode: vmCode,
+      vmKeyName: vmKeyName,
+      junkCount: 6,
+      junkSkalaCap: 1024
+    }
   );
 
   const code = buatObfV1(
     loader, pakaiJunk, exeOnly, false,
-    { junkSkala: 0 }
+    { junkSkala: 0, junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
   );
 
   if (macroAda(native)) {
@@ -7410,7 +7569,8 @@ async function buatObfV3(src, pakaiJunk, exeOnly) {
     native.src, true, native
   );
   const v1Code = buatObfV1(
-    lineCode, pakaiJunk, false, true
+    lineCode, pakaiJunk, false, true,
+    { junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
   );
   const code = await buatObfV2(
     v1Code, pakaiJunk, true, true
@@ -7453,7 +7613,8 @@ async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
       native.src, true, native, { group: 20 }
     );
     const v1Code = buatObfV1(
-      lineCode, pakaiJunk, false, true
+      lineCode, pakaiJunk, false, true,
+      { junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
     );
 
     code = await buatObfV2(
@@ -7465,7 +7626,8 @@ async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
       native.src, true, native
     );
     const v1Code = buatObfV1(
-      lineCode, pakaiJunk, false, true
+      lineCode, pakaiJunk, false, true,
+      { junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
     );
 
     code = await buatObfV2(
