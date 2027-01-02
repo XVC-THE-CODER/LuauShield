@@ -1389,7 +1389,7 @@ function identitasObf(versi, code) {
   }
 
   return "-- this code was obfuscated by " +
-    "LuauShield " + versi + " ( https://" +
+    "kingfuscator " + versi + " ( https://" +
     domainWeb + " )\n\n" + code;
 }
 
