@@ -80,7 +80,7 @@ async function readBlob(pathname) {
   return await new Response(result.stream).text();
 }
 
-async function burn(id, partCount) {
+async function burnBuild(id, partCount) {
   const paths = ["builds/" + id + "/meta.json"];
 
   for (let i = 1; i <= (partCount || 12); i++) {
@@ -96,10 +96,26 @@ async function burn(id, partCount) {
   }
 }
 
-async function claim(id, step) {
+function sessionPath(id, run) {
+  return "sessions/" + id + "/" + run + ".json";
+}
+
+async function burnSession(id, run, partCount) {
+  try {
+    await del(sessionPath(id, run));
+  } catch {}
+
+  for (let i = 1; i <= (partCount || 12); i++) {
+    try {
+      await del("claims/" + run + "-" + i + ".txt");
+    } catch {}
+  }
+}
+
+async function claim(run, step) {
   try {
     await put(
-      "claims/" + id + "-" + step + ".txt",
+      "claims/" + run + "-" + step + ".txt",
       "1",
       {
         access: "private",
@@ -115,10 +131,10 @@ async function claim(id, step) {
   }
 }
 
-async function saveMeta(id, meta) {
+async function saveSession(id, run, session) {
   await put(
-    "builds/" + id + "/meta.json",
-    JSON.stringify(meta),
+    sessionPath(id, run),
+    JSON.stringify(session),
     {
       access: "private",
       addRandomSuffix: false,
@@ -131,14 +147,17 @@ async function saveMeta(id, meta) {
 async function handle(params) {
   const id = String(params.id || "");
   const step = Number(params.step);
+  const run = String(params.run || "");
   const nonce = String(params.nonce || "");
   const proof = String(params.proof || "");
+  const vkey = String(params.vkey || "0");
 
   if (
     !/^[a-f0-9]{32}$/.test(id) ||
     !Number.isInteger(step) ||
     step < 0 ||
-    step > 12
+    step > 12 ||
+    !/^[0-9]{1,10}$/.test(vkey)
   ) {
     return gone();
   }
@@ -159,87 +178,130 @@ async function handle(params) {
     return gone();
   }
 
-  if (
-    !meta ||
-    !Number.isInteger(meta.parts) ||
-    Date.now() > meta.expires
-  ) {
-    await burn(id, meta && meta.parts);
+  if (!meta || !Number.isInteger(meta.parts)) {
+    return gone();
+  }
+
+  if (meta.expires && Date.now() > meta.expires) {
+    await burnBuild(id, meta.parts);
     return gone();
   }
 
   if (step === 0) {
-    if (meta.nextStep !== 0) {
-      await burn(id, meta.parts);
+    const expected = String(hashTeks(
+      String(meta.secretHash) + "|" + id +
+      "|0|start|" + vkey
+    ));
+
+    if (proof !== expected) {
       return gone();
     }
 
-    if (!(await claim(id, 0))) {
-      await burn(id, meta.parts);
+    const runId = randomBytes(16).toString("hex");
+    const session = {
+      nextStep: 1,
+      nonce: randomBytes(12).toString("hex"),
+      stateHash: "start",
+      vkey: vkey,
+      expires: Date.now() + 300000
+    };
+
+    try {
+      await put(
+        sessionPath(id, runId),
+        JSON.stringify(session),
+        {
+          access: "private",
+          addRandomSuffix: false,
+          allowOverwrite: false,
+          contentType: "application/json"
+        }
+      );
+    } catch {
       return gone();
     }
-
-    meta.nonce = randomBytes(12).toString("hex");
-    meta.nextStep = 1;
-    meta.stateHash = "start";
-    await saveMeta(id, meta);
 
     return textResponse(
-      meta.nonce + "\n" + meta.parts
+      session.nonce + "\n" + meta.parts +
+      "\n" + runId
     );
   }
 
+  if (!/^[a-f0-9]{32}$/.test(run)) {
+    return gone();
+  }
+
+  let session;
+
+  try {
+    const sessionText = await readBlob(
+      sessionPath(id, run)
+    );
+
+    if (!sessionText) {
+      return gone();
+    }
+
+    session = JSON.parse(sessionText);
+  } catch {
+    return gone();
+  }
+
   if (
-    step !== meta.nextStep ||
-    step > meta.parts ||
-    nonce !== meta.nonce
+    !session ||
+    !Number.isInteger(session.nextStep) ||
+    Date.now() > session.expires
   ) {
-    await burn(id, meta.parts);
+    await burnSession(id, run, meta.parts);
+    return gone();
+  }
+
+  if (
+    step !== session.nextStep ||
+    step > meta.parts ||
+    nonce !== session.nonce
+  ) {
+    await burnSession(id, run, meta.parts);
     return gone();
   }
 
   const expected = String(hashTeks(
-    String(meta.secretHash) + "|" + meta.nonce +
-    "|" + step + "|" + meta.stateHash
+    String(meta.secretHash) + "|" + session.nonce +
+    "|" + step + "|" + session.stateHash +
+    "|" + session.vkey
   ));
 
   if (proof !== expected) {
-    await burn(id, meta.parts);
+    await burnSession(id, run, meta.parts);
     return gone();
   }
 
-  if (!(await claim(id, step))) {
-    await burn(id, meta.parts);
+  if (!(await claim(run, step))) {
+    await burnSession(id, run, meta.parts);
     return gone();
   }
 
-  const partPath =
-    "builds/" + id + "/part-" + step + ".txt";
-  const part = await readBlob(partPath);
+  const part = await readBlob(
+    "builds/" + id + "/part-" + step + ".txt"
+  );
 
   if (part === null) {
-    await burn(id, meta.parts);
+    await burnSession(id, run, meta.parts);
     return gone();
   }
-
-  try {
-    await del(partPath);
-  } catch {}
 
   const isLast = step === meta.parts;
   const nextNonce = isLast ?
     "done" : randomBytes(12).toString("hex");
 
-  meta.nextStep = step + 1;
-  meta.nonce = nextNonce;
-  meta.stateHash = String(hashTeks(part));
-
   if (isLast) {
-    try {
-      await del("builds/" + id + "/meta.json");
-    } catch {}
+    await burnSession(id, run, meta.parts);
   } else {
-    await saveMeta(id, meta);
+    session.nextStep = step + 1;
+    session.nonce = nextNonce;
+    session.stateHash = String(hashTeks(part));
+    session.expires = Date.now() + 300000;
+    await saveSession(id, run, session);
   }
 
   const seed = randomInt(0, 4294967296);
@@ -266,8 +328,10 @@ export async function GET(request) {
   return handle({
     id: url.searchParams.get("id"),
     step: url.searchParams.get("step"),
+    run: url.searchParams.get("run"),
     nonce: url.searchParams.get("nonce"),
-    proof: url.searchParams.get("proof")
+    proof: url.searchParams.get("proof"),
+    vkey: url.searchParams.get("vkey")
   });
 }
 
