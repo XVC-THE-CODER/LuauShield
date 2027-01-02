@@ -1,27 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head><style>
-@font-face {
-  font-family: "Optimistic";
-  font-style: normal;
-  font-weight: 400 600;
-  font-display: swap;
-  src: url("/fonts/OptimisticAI_VF_Optimized.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Optimistic Mono";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/OptimisticMono_W_TextRegular.woff2") format("woff2");
-}
-:where(html) {
-  font-family: "Optimistic", system-ui, sans-serif;
-}
-:where(code, pre, kbd, samp) {
-  font-family: "Optimistic Mono", ui-monospace, monospace;
-}
-</style>
+  <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
@@ -740,7 +719,7 @@
         top: 0;
         right: 0;
         z-index: 100;
-        width: 25vw;
+        width: 33.333vw;
         height: 100dvh;
         padding: 18px;
         color: #fff;
@@ -1571,6 +1550,12 @@
           Junk
         </label>
 
+        <label class="check">
+          <input type="checkbox" id="compress" />
+          <span></span>
+          Compress
+        </label>
+
         <label class="check" id="exeRow" hidden>
           <input type="checkbox" id="exe" />
           <span></span>
@@ -1900,6 +1885,8 @@ const buatBtn         = document.getElementById("buat");
 const buatLabel       = document.getElementById("buatLabel");
 const buatSpinner     = document.getElementById("buatSpinner");
 const junk            = document.getElementById("junk");
+const compressCheckbox =
+  document.getElementById("compress");
 const exe             = document.getElementById("exe");
 const exeRow          = document.getElementById("exeRow");
 const copyBtn         = document.getElementById("copy");
@@ -3087,12 +3074,222 @@ function decodeBase91(enc) {
   return new TextDecoder().decode(new Uint8Array(hasil));
 }
 
-function testObfV1(src, enc, code) {
+function testObfV1(src, enc, code, pakaiCompress) {
   if (!code) {
     return false;
   }
 
-  return decodeBase91(enc) === src;
+  if (!pakaiCompress) {
+    return decodeBase91(enc) === src;
+  }
+
+  const bersih = enc.replace(/'/g, "");
+  const hasil = [];
+  let b = 0;
+  let n = 0;
+  let v = -1;
+
+  for (let i = 0; i < bersih.length; i++) {
+    const c = alphabet91.indexOf(bersih[i]);
+
+    if (c < 0) {
+      continue;
+    }
+
+    if (v < 0) {
+      v = c;
+    } else {
+      v += c * 91;
+      b |= v << n;
+      n += (v & 8191) > 88 ? 13 : 14;
+
+      while (n >= 8) {
+        hasil.push(b & 255);
+        b >>= 8;
+        n -= 8;
+      }
+
+      v = -1;
+    }
+  }
+
+  if (v >= 0) {
+    hasil.push((b | (v << n)) & 255);
+  }
+
+  hasil.reverse();
+
+  return new TextDecoder().decode(
+    new Uint8Array(decompressLZ(hasil))
+  ) === src;
+}
+
+function compressLZ(bytes) {
+  const out = [];
+  const posisi = new Map();
+  let literal = [];
+
+  function kunci3(i) {
+    return (bytes[i] << 16) |
+      (bytes[i + 1] << 8) | bytes[i + 2];
+  }
+
+  function catat(i) {
+    if (i + 2 >= bytes.length) {
+      return;
+    }
+
+    const k = kunci3(i);
+    let list = posisi.get(k);
+
+    if (!list) {
+      list = [];
+      posisi.set(k, list);
+    }
+
+    list.push(i);
+
+    if (list.length > 32) {
+      list.shift();
+    }
+  }
+
+  function buangLiteral() {
+    while (literal.length > 0) {
+      const ambil = Math.min(128, literal.length);
+
+      out.push(ambil - 1);
+
+      for (let i = 0; i < ambil; i++) {
+        out.push(literal[i]);
+      }
+
+      literal = literal.slice(ambil);
+    }
+  }
+
+  let i = 0;
+
+  while (i < bytes.length) {
+    let bestLen = 0;
+    let bestOff = 0;
+
+    if (i + 2 < bytes.length) {
+      const list = posisi.get(kunci3(i)) || [];
+
+      for (let j = list.length - 1; j >= 0; j--) {
+        const p = list[j];
+        const off = i - p;
+
+        if (off < 1 || off > 65535) {
+          continue;
+        }
+
+        let len = 0;
+
+        while (
+          len < 130 &&
+          i + len < bytes.length &&
+          bytes[p + len] === bytes[i + len]
+        ) {
+          len++;
+        }
+
+        if (len > bestLen) {
+          bestLen = len;
+          bestOff = off;
+
+          if (len >= 130) {
+            break;
+          }
+        }
+      }
+    }
+
+    if (bestLen >= 4) {
+      buangLiteral();
+      out.push(128 + bestLen - 3);
+      out.push(Math.floor(bestOff / 256));
+      out.push(bestOff % 256);
+
+      for (let k = 0; k < bestLen; k++) {
+        catat(i + k);
+      }
+
+      i += bestLen;
+    } else {
+      literal.push(bytes[i]);
+      catat(i);
+      i++;
+    }
+  }
+
+  buangLiteral();
+  return out;
+}
+
+function decompressLZ(bytes) {
+  const out = [];
+  let i = 0;
+
+  while (i < bytes.length) {
+    const kontrol = bytes[i];
+    i++;
+
+    if (kontrol < 128) {
+      const len = kontrol + 1;
+
+      for (let k = 0; k < len; k++) {
+        out.push(bytes[i]);
+        i++;
+      }
+    } else {
+      const len = kontrol - 128 + 3;
+      const off = bytes[i] * 256 + bytes[i + 1];
+
+      i += 2;
+
+      for (let k = 0; k < len; k++) {
+        out.push(out[out.length - off]);
+      }
+    }
+  }
+
+  return out;
+}
+
+function buatDecompressLZ(namaState) {
+  const vNama = namaBaru(namaState);
+  const vS = namaBaru(namaState);
+  const vOut = namaBaru(namaState);
+  const vI = namaBaru(namaState);
+  const vK = namaBaru(namaState);
+  const vLen = namaBaru(namaState);
+  const vOff = namaBaru(namaState);
+  const vJ = namaBaru(namaState);
+
+  const code =
+    vNama + "=function(" + vS + ") " +
+    "local " + vOut + "={};" +
+    "local " + vI + "=1;" +
+    "while " + vI + "<=#" + vS + " do " +
+    "local " + vK + "=string.byte(" + vS + "," +
+    vI + ");" + vI + "=" + vI + "+1;" +
+    "if " + vK + "<128 then " +
+    "for " + vJ + "=1," + vK + "+1 do " +
+    vOut + "[#" + vOut + "+1]=string.sub(" +
+    vS + "," + vI + "," + vI + ");" +
+    vI + "=" + vI + "+1 end " +
+    "else local " + vLen + "=" + vK + "-125;" +
+    "local " + vOff + "=string.byte(" + vS +
+    "," + vI + ")*256+string.byte(" + vS + "," +
+    vI + "+1);" + vI + "=" + vI + "+2;" +
+    "for " + vJ + "=1," + vLen + " do " +
+    vOut + "[#" + vOut + "+1]=" + vOut +
+    "[#" + vOut + "-" + vOff + "+1] end end end;" +
+    "return table.concat(" + vOut + ") end";
+
+  return { nama: vNama, code: code };
 }
 
 function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
@@ -3112,7 +3309,11 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
   src = native.src;
 
   const bytes = new TextEncoder().encode(src);
-  const reversed = Array.from(bytes).reverse();
+  const pakaiCompress = !!(opsi && opsi.compress);
+  const bytesSiap = pakaiCompress ?
+    compressLZ(Array.from(bytes)) :
+    Array.from(bytes);
+  const reversed = bytesSiap.slice().reverse();
   const namaState = {
     n: 0,
     pakai: new Set()
@@ -3355,9 +3556,14 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
     "end;" +
     vPos + "=" + vPos + "+2";
 
+  const decompV1 = pakaiCompress ?
+    buatDecompressLZ(namaState) : null;
   const blokReverse =
     vText + "=string.reverse(table.concat(" +
     vOutProxy2 + "));" +
+    (pakaiCompress ?
+      vText + "=" + decompV1.nama + "(" +
+      vText + ");" : "") +
     "if #" + vText + "==0 and #" + vClean +
     ">0 then " + vText + "=" + vText + " end";
 
@@ -3508,6 +3714,13 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
       blokList.push(grup);
     }
   );
+  if (pakaiCompress) {
+    parts.push(
+      "local " + decompV1.nama
+    );
+    parts.push(decompV1.code);
+  }
+
   parts.push(blokTranslateDef);
   parts.push(buatCFF(
     namaState, vXor, blokList, bytes.length
@@ -3521,7 +3734,7 @@ function buatObfV1(src, pakaiJunk, exeOnly, stateArg, opsi) {
 
   const code = ubahNumberHex(parts.join(";") + ";");
 
-  if (!testObfV1(src, enc, code)) {
+  if (!testObfV1(src, enc, code, pakaiCompress)) {
     throw new Error("obfuscation test failed");
   }
 
@@ -3599,9 +3812,16 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   freezeKey = freezeKey || teksAcak(18);
   const antiTamper = !!(opsi && opsi.antiTamper);
   const compact = !!(opsi && opsi.compact);
-  const ukuranChunk = compact ? 8192 : 1024;
+  const pakaiCompress = !!(opsi && opsi.compress);
+  const ukuranChunk = compact ?
+    (pakaiCompress ? 16384 : 8192) : 1024;
+  const maksChunkText =
+    Math.ceil(ukuranChunk * 1.24) + 16;
   const junkBoost = (opsi && opsi.junkBoost) || 0;
-  const bytes = Array.from(new TextEncoder().encode(src));
+  const bytesAsli =
+    Array.from(new TextEncoder().encode(src));
+  const bytes = pakaiCompress ?
+    compressLZ(bytesAsli) : bytesAsli;
   const seed = (opsi && opsi.webKey) ?
     opsi.webKey.seed : randomSeed();
   const key = keyDariSeed(seed);
@@ -3610,6 +3830,12 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
 
   if (testBytes.join(",") !== bytes.join(",")) {
     throw new Error("VM test failed");
+  }
+
+  if (pakaiCompress &&
+      decompressLZ(bytes).join(",") !==
+        bytesAsli.join(",")) {
+    throw new Error("VM compress test failed");
   }
 
   let checksum = 5381;
@@ -3808,6 +4034,8 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
   const vMap = namaBaru(namaState);
   const vPow = namaBaru(namaState);
   const vAlpha = namaBaru(namaState);
+  const decompVM = pakaiCompress ?
+    buatDecompressLZ(namaState) : null;
 
   const chunkText = compact ?
     chunkEnc.map(function (chunk) {
@@ -3837,7 +4065,7 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       "if type(" + vChunk + "[" + vI +
       "])~=[[string]] or #" + vChunk + "[" + vI +
       "]==0 or #" + vChunk + "[" + vI +
-      "]>11000 then return " + vRem +
+      "]>" + maksChunkText + " then return " + vRem +
       "(712) end end" :
       "if type(" + vChunk + "[" + vI +
       "])~=[[table]] or #" + vChunk + "[" + vI +
@@ -4168,11 +4396,12 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "local " + vIsi + "=" + vChunk + "[" +
     vA + "[" + vPc + "]];" +
     "if type(" + vIsi + ")~=[[string]] or #" +
-    vIsi + "==0 or #" + vIsi + ">11000 then " +
+    vIsi + "==0 or #" + vIsi + ">" +
+    maksChunkText + " then " +
     vRem + "(712) else " +
     "local " + vOut + "={};" +
     "local " + vBase + "=(" +
-    vA + "[" + vPc + "]-1)*8192;" +
+    vA + "[" + vPc + "]-1)*" + ukuranChunk + ";" +
     "local " + vDone + "=0;" +
     "local " + vAcc + "=0;" +
     "local " + vBits + "=0;" +
@@ -4276,6 +4505,10 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
     "if type(" + vR + "[" + vB + "[" + vPc +
     "]])~=[[string]] then " + vRem + "(713) " +
     "else " +
+    (pakaiCompress ?
+      vR + "[" + vB + "[" + vPc + "]]=" +
+      decompVM.nama + "(" + vR + "[" + vB +
+      "[" + vPc + "]]);" : "") +
     "local " + vDecoy + "=" + vLs0 + "(" +
     luaLong(
       "local a={10,20,30};local b=0;" +
@@ -4382,7 +4615,8 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       vRem, vSehat, vLangkah, vBatas,
       vCalling, vTabelCharVM, vTamper, vTranslateVMFn,
       vMap, vPow, vAlpha
-    ].join(",")
+    ].join(",") +
+    (pakaiCompress ? "," + decompVM.nama : "")
   );
   const jumlahJunkVM = (opsi &&
       Number.isInteger(opsi.junkCount))
@@ -4442,6 +4676,10 @@ function buatVM(src, stateArg, freezeKey, guardian, opsi) {
       blokListVM.push(grup);
     }
   );
+  if (pakaiCompress) {
+    parts.push(decompVM.code);
+  }
+
   parts.push(blokTranslateVMDef);
   parts.push(
     vRem + "=function(" + vRemKode + ") " +
@@ -4609,6 +4847,332 @@ function buatGuardian(
     vVkey + ",used=false} end;";
 }
 
+
+function buatCFVMF(src, opsi) {
+  const namaState = { n: 0, pakai: new Set() };
+  const xor = buatXor(namaState);
+  const vXor = xor.nama;
+  const pakaiCompress = !!(opsi && opsi.compress);
+  const bytesAsli =
+    Array.from(new TextEncoder().encode(src));
+  const bytes = pakaiCompress ?
+    compressLZ(bytesAsli) : bytesAsli;
+  const key = keyDariSeed(opsi.seed);
+  const enc = encryptVM(bytes, key);
+
+  if (decryptVM(enc, key).join(",") !==
+      bytes.join(",")) {
+    throw new Error("CFVMF test failed");
+  }
+
+  let checksum = 5381;
+
+  bytes.forEach(function (byte) {
+    checksum = (checksum * 33 + byte) % 4294967296;
+  });
+
+  const ukuranChunk = 4096;
+  const chunks = [];
+
+  for (let i = 0; i < enc.length; i += ukuranChunk) {
+    chunks.push(
+      encodeBase91(enc.slice(i, i + ukuranChunk))
+    );
+  }
+
+  if (chunks.length === 0) {
+    chunks.push(encodeBase91([0]));
+  }
+
+  const jumlahFake = (opsi.pakaiJunk &&
+      !pakaiCompress) ?
+    Math.max(2, Math.min(8,
+      Math.ceil(chunks.length / 2))) : 1;
+  const urutan = [];
+
+  chunks.forEach(function (_, i) {
+    urutan.push({ jenis: "blok", index: i + 1 });
+
+    if ((i + 1) % 2 === 0 &&
+        i + 1 < chunks.length &&
+        urutan.filter(function (u) {
+          return u.jenis === "fake";
+        }).length < jumlahFake) {
+      urutan.push({ jenis: "fake", index: i + 1 });
+    }
+  });
+
+  while (urutan.filter(function (u) {
+    return u.jenis === "fake";
+  }).length < jumlahFake) {
+    urutan.splice(
+      Math.max(0, urutan.length - 1), 0,
+      { jenis: "fake", index: 0 }
+    );
+  }
+
+  const pakaiId = new Set();
+
+  function idBaru() {
+    let id = acak(0x10000, 0xfffff);
+
+    while (pakaiId.has(id)) {
+      id = acak(0x10000, 0xfffff);
+    }
+
+    pakaiId.add(id);
+    return id;
+  }
+
+  urutan.forEach(function (u) {
+    u.id = idBaru();
+  });
+
+  const doneId = idBaru();
+
+  urutan.forEach(function (u, i) {
+    u.next = i + 1 < urutan.length ?
+      urutan[i + 1].id : doneId;
+  });
+
+  const vArgs = namaBaru(namaState);
+  const vStateArg = namaBaru(namaState);
+  const vGen = namaBaru(namaState);
+  const vEntry = namaBaru(namaState);
+  const vSeed = namaBaru(namaState);
+  const vSeedHash = namaBaru(namaState);
+  const vSeedText = namaBaru(namaState);
+  const vKey = namaBaru(namaState);
+  const vStream = namaBaru(namaState);
+  const vOut = namaBaru(namaState);
+  const vHash = namaBaru(namaState);
+  const vState = namaBaru(namaState);
+  const vStep = namaBaru(namaState);
+  const vFn = namaBaru(namaState);
+  const vErr = namaBaru(namaState);
+  const vRet = namaBaru(namaState);
+  const vMap = namaBaru(namaState);
+  const vPow = namaBaru(namaState);
+  const vAlpha = namaBaru(namaState);
+  const vTabChar = namaBaru(namaState);
+  const vChunk = namaBaru(namaState);
+  const vDecrypt = namaBaru(namaState);
+  const vI = namaBaru(namaState);
+  const vH = namaBaru(namaState);
+  const vText = namaBaru(namaState);
+  const decompCF = pakaiCompress ?
+    buatDecompressLZ(namaState) : null;
+
+  const vIdx = namaBaru(namaState);
+  const vIsi = namaBaru(namaState);
+  const vBase = namaBaru(namaState);
+  const vDone = namaBaru(namaState);
+  const vAcc = namaBaru(namaState);
+  const vBits = namaBaru(namaState);
+  const vVal = namaBaru(namaState);
+  const vD = namaBaru(namaState);
+  const vC = namaBaru(namaState);
+  const vPos = namaBaru(namaState);
+  const vK = namaBaru(namaState);
+  const vByte = namaBaru(namaState);
+
+  function emitCF() {
+    return vDone + "=" + vDone + "+1;" +
+      "local " + vPos + "=" + vBase + "+" +
+      vDone + ";" +
+      "local " + vK + "=" + vKey + "[(" +
+      vPos + "-1)%32+1];" +
+      "local " + vByte + "=(" + vC + "-" + vK +
+      "-" + vPos + "*17-" + vStream + ")%256;" +
+      vStream + "=(" + vStream + "*33+" + vC +
+      "+" + vK + ")%256;" +
+      vHash + "=(" + vHash + "*33+" + vByte +
+      ")%4294967296;" +
+      vOut + "[#" + vOut + "+1]=" +
+      vTabChar + "[" + vByte + "]";
+  }
+
+  const blokDecrypt =
+    vDecrypt + "=function(" + vIdx + ") " +
+    "local " + vIsi + "=" + vChunk + "[" +
+    vIdx + "];" +
+    "local " + vBase + "=(" + vIdx + "-1)*" +
+    ukuranChunk + ";" +
+    "local " + vDone + "=0;" +
+    "local " + vAcc + "=0;" +
+    "local " + vBits + "=0;" +
+    "local " + vVal + "=-1;" +
+    "for " + vI + "=1,#" + vIsi + " do " +
+    "local " + vD + "=" + vMap +
+    "[string.byte(" + vIsi + "," + vI + ")];" +
+    "if " + vD + "==nil then " + vHash + "=0 " +
+    "elseif " + vVal + "<0 then " +
+    vVal + "=" + vD + " else " +
+    vVal + "=" + vVal + "+" + vD + "*91;" +
+    vAcc + "=" + vAcc + "+" + vVal + "*" +
+    vPow + "[" + vBits + "+1];" +
+    "if " + vVal + "%8192>88 then " +
+    vBits + "=" + vBits + "+13 else " +
+    vBits + "=" + vBits + "+14 end;" +
+    "while " + vBits + ">=8 do " +
+    "local " + vC + "=" + vAcc + "%256;" +
+    vAcc + "=math.floor(" + vAcc + "/256);" +
+    vBits + "=" + vBits + "-8;" +
+    emitCF() + " end;" +
+    vVal + "=-1 end end;" +
+    "if " + vVal + ">=0 then " +
+    "local " + vC + "=(" + vAcc + "+" + vVal +
+    "*" + vPow + "[" + vBits + "+1])%256;" +
+    emitCF() + " end end";
+
+  const cabang = urutan.slice();
+
+  for (let i = cabang.length - 1; i > 0; i--) {
+    const j = acak(0, i);
+    const tmp = cabang[i];
+
+    cabang[i] = cabang[j];
+    cabang[j] = tmp;
+  }
+
+  const blokCabang = cabang.map(function (u, i) {
+    const awal = i === 0 ? "if " : "elseif ";
+    let isi;
+
+    if (u.jenis === "blok") {
+      isi = vDecrypt + "(" + u.index + ");";
+    } else {
+      const vFake = namaBaru(namaState);
+      const vFakeFn = namaBaru(namaState);
+      const angkaFake = acak(3, 97);
+
+      isi = "do local " + vFake + "=" +
+        acak(10, 999) + ";" +
+        "local " + vFakeFn + "=function(" +
+        vFake + ") return " + vFake + "+" +
+        angkaFake + " end;" +
+        vFake + "=" + vFakeFn + "(" + vFake +
+        ") end;";
+    }
+
+    return awal + vState + "==" + u.id +
+      " then " + isi + vState + "=" + u.next + " ";
+  }).join("");
+
+  const shareChecksum = randomSeed();
+  const seedHash = hashTeks(String(opsi.seed));
+  const shareSeedHash = randomSeed();
+
+  const parts = [];
+
+  parts.push(xor.code);
+  parts.push("local " + vArgs + "=table.pack(...)");
+  parts.push(
+    "local " + vStateArg + "=" + vArgs + "[1];" +
+    "table.remove(" + vArgs + ",1);" +
+    vArgs + ".n=" + vArgs + ".n-1"
+  );
+  parts.push(
+    "local " + [
+      vGen, vEntry, vSeed, vSeedHash, vSeedText,
+      vKey, vStream, vOut, vHash, vState, vStep,
+      vFn, vErr, vRet, vMap, vPow, vAlpha,
+      vTabChar, vChunk, vDecrypt, vText
+    ].join(",") +
+    (pakaiCompress ? "," + decompCF.nama : "")
+  );
+
+  if (pakaiCompress) {
+    parts.push(decompCF.code);
+  }
+
+  parts.push(
+    vGen + "=(getgenv and getgenv()) or _G;" +
+    vEntry + "=" + vGen + " and " + vGen + "[ " +
+    luaLong(opsi.keyName) + " ];" +
+    "if type(" + vEntry + ")~=[[table]] or " +
+    vEntry + ".used or type(" + vEntry +
+    ".key)~=[[number]] then " +
+    kodeWarn("cfvmf key") + ";return 0 end;" +
+    vEntry + ".used=true;" +
+    vSeed + "=" + vEntry + ".key;" +
+    vEntry + ".key=nil;" +
+    vSeedText + "=string.format([[%.0f]]," +
+    vSeed + ");" +
+    vSeedHash + "=5381;" +
+    "for " + vI + "=1,#" + vSeedText + " do " +
+    vSeedHash + "=(" + vSeedHash + "*33+" +
+    "string.byte(" + vSeedText + "," + vI +
+    "))%4294967296 end;" +
+    "if " + vSeedHash + "~=" + vXor + "(" +
+    ((seedHash ^ shareSeedHash) >>> 0) + "," +
+    shareSeedHash + ") then " +
+    kodeWarn("cfvmf key") + ";return 0 end;" +
+    vKey + "={};" +
+    "local " + vH + "=" + vSeed + ";" +
+    "for " + vI + "=1,32 do " +
+    vH + "=(" + vH +
+    "*1664525+1013904223)%4294967296;" +
+    vKey + "[" + vI + "]=math.floor(" + vH +
+    "/16777216)%256 end;" +
+    vStream + "=(" + vKey + "[1]*37+" + vKey +
+    "[2])%256;" +
+    vOut + "={};" + vHash + "=5381;" +
+    vAlpha + "=" + luaLong(alphabet91) + ";" +
+    vMap + "={};" +
+    "for " + vI + "=1,#" + vAlpha + " do " +
+    vMap + "[string.byte(" + vAlpha + "," + vI +
+    ")]=" + vI + "-1 end;" +
+    vPow + "={1,2,4,8,16,32,64,128,256,512," +
+    "1024,2048,4096,8192,16384};" +
+    vTabChar + "={};" +
+    "for " + vI + "=0,255 do " +
+    vTabChar + "[" + vI + "]=string.char(" +
+    vI + ") end;" +
+    vChunk + "={" + chunks.map(function (chunk) {
+      return luaLong(chunk);
+    }).join(",") + "}"
+  );
+  parts.push(blokDecrypt);
+  parts.push(
+    vState + "=" + urutan[0].id + ";" +
+    vStep + "=0;" +
+    "while " + vState + "~=" + doneId + " do " +
+    vStep + "=" + vStep + "+1;" +
+    "if " + vStep + ">" + (urutan.length + 5) +
+    " then " + kodeWarn("cfvmf state") +
+    ";return 0 end;" +
+    blokCabang +
+    "else " + kodeWarn("cfvmf state") +
+    ";return 0 end end;" +
+    vText + "=table.concat(" + vOut + ");" +
+    "if " + vHash + "~=" + vXor + "(" +
+    ((checksum ^ shareChecksum) >>> 0) + "," +
+    shareChecksum + ") then " +
+    kodeWarn("cfvmf checksum") + ";return 0 end;" +
+    (pakaiCompress ?
+      vText + "=" + decompCF.nama + "(" +
+      vText + ");" : "") +
+    vFn + "," + vErr + "=(loadstring or load)(" +
+    vText + ");" +
+    "if not " + vFn + " then " +
+    kodeWarn("cfvmf load") + ";return 0 end;" +
+    vRet + "=table.pack(" + vFn + "(" +
+    vStateArg + ",(table.unpack or unpack)(" +
+    vArgs + ",1," + vArgs + ".n)))"
+  );
+  parts.push(
+    "if " + vRet + " then return " +
+    "(table.unpack or unpack)(" + vRet +
+    ",1," + vRet + ".n) end"
+  );
+  parts.push("return nil");
+
+  const code = parts.join(";") + ";";
+
+  return pakaiCompress ? code : ubahNumberHex(code);
+}
+
 function buatLoaderVM(
   buildId, secretHash, pakaiState, freezeKey, guardian,
   skalaVM, opsi
@@ -4672,6 +5236,7 @@ function buatLoaderVM(
   const vVkeyRun = namaBaru(namaState);
   const vWebSeed = namaBaru(namaState);
   const vGenKey = namaBaru(namaState);
+  const vCfSeed = namaBaru(namaState);
 
   const share1 = randomSeed();
   const share2 = (secretHash ^ share1) >>> 0;
@@ -4702,6 +5267,104 @@ function buatLoaderVM(
       return "Vvar[" + (i + 1) + "]=" +
         luaLong(potongVM[i]);
     }).join(";") + ";";
+  }
+
+  let blokFetchCF = "";
+
+  if (opsi && opsi.cfKey) {
+    const cfShare1 = randomSeed();
+    const cfShare2 =
+      (opsi.cfKey.secretHash ^ cfShare1) >>> 0;
+    const cfBaseUrl = "https://" + domainWeb +
+      "/api/session?id=" + opsi.cfKey.id;
+
+    blokFetchCF =
+      vSecret + "=" + vXor + "(" +
+      cfShare1 + "," + cfShare2 + ");" +
+      vProof + "=" + vHashFn + "(" +
+      "string.format([[%.0f]]," + vSecret +
+      ")..[[|]].." + luaLong(opsi.cfKey.id) +
+      "..[[|0|start|]]..string.format([[%.0f]]," +
+      vVkeyRun + "));" +
+      vRes + "=" + vFetchFn + "(" +
+      luaLong(cfBaseUrl + "&step=0&proof=") +
+      "..string.format([[%.0f]]," + vProof +
+      ")..[[&vkey=]]..string.format([[%.0f]]," +
+      vVkeyRun + "));" +
+      "if not " + vRes + " or " + vRes +
+      "==[[gone]] then " +
+      kodeWarn("cfvmf challenge") + ";return 0 end;" +
+      vSplit1 + "=string.find(" + vRes +
+      ",string.char(10),1,true);" +
+      "if not " + vSplit1 + " then " +
+      kodeWarn("cfvmf challenge") + ";return 0 end;" +
+      vSplit2 + "=string.find(" + vRes +
+      ",string.char(10)," + vSplit1 + "+1,true);" +
+      "if not " + vSplit2 + " then " +
+      kodeWarn("cfvmf challenge") + ";return 0 end;" +
+      vNonce + "=string.sub(" + vRes + ",1," +
+      vSplit1 + "-1);" +
+      vPartCount + "=tonumber(string.sub(" +
+      vRes + "," + vSplit1 + "+1," + vSplit2 +
+      "-1));" +
+      vRunId + "=string.sub(" + vRes + "," +
+      vSplit2 + "+1);" +
+      "if not " + vPartCount + " or " + vRunId +
+      "==[[]] then " +
+      kodeWarn("cfvmf challenge") + ";return 0 end;" +
+      vParts + "={};" +
+      vStateHash + "=[[start]];" +
+      "for " + vStep + "=1," + vPartCount + " do " +
+      vProof + "=" + vHashFn + "(" +
+      "string.format([[%.0f]]," + vSecret +
+      ")..[[|]].." + vNonce + "..[[|]].." +
+      vStep + "..[[|]].." + vStateHash +
+      "..[[|]]..string.format([[%.0f]]," +
+      vVkeyRun + "));" +
+      vRes + "=" + vFetchFn + "(" +
+      luaLong(cfBaseUrl + "&step=") + ".." +
+      vStep + "..[[&run=]].." + vRunId +
+      "..[[&nonce=]].." + vNonce +
+      "..[[&proof=]]..string.format([[%.0f]]," +
+      vProof + "));" +
+      "if not " + vRes + " or " + vRes +
+      "==[[gone]] then " +
+      kodeWarn("cfvmf session part") +
+      ";return 0 end;" +
+      "local " + vSplit1 + "=string.find(" +
+      vRes + ",string.char(10),1,true);" +
+      "local " + vSplit2 + "=" + vSplit1 +
+      " and string.find(" + vRes +
+      ",string.char(10)," + vSplit1 + "+1,true);" +
+      "if not " + vSplit1 + " or not " +
+      vSplit2 + " then " +
+      kodeWarn("cfvmf session part") +
+      ";return 0 end;" +
+      "local " + vNext + "=string.sub(" +
+      vRes + ",1," + vSplit1 + "-1);" +
+      "local " + vSeed + "=tonumber(string.sub(" +
+      vRes + "," + vSplit1 + "+1," + vSplit2 +
+      "-1));" +
+      "local " + vEnc + "=string.sub(" +
+      vRes + "," + vSplit2 + "+1);" +
+      "if not " + vSeed + " then " +
+      kodeWarn("cfvmf session part") +
+      ";return 0 end;" +
+      "local " + vPlain + "=" + vDecryptFn +
+      "(" + vSeed + "," + vEnc + ");" +
+      vParts + "[#" + vParts + "+1]=" +
+      vPlain + ";" +
+      vStateHash + "=string.format([[%.0f]]," +
+      vHashFn + "(" + vPlain + "));" +
+      vNonce + "=" + vNext + " end;" +
+      "local " + vCfSeed +
+      "=tonumber(table.concat(" + vParts + "));" +
+      "if not " + vCfSeed + " then " +
+      kodeWarn("cfvmf session key") +
+      ";return 0 end;" +
+      "if " + vGenKey + " then " + vGenKey +
+      "[ " + luaLong(opsi.cfKey.keyName) +
+      " ]={key=" + vCfSeed + ",used=false} end;";
   }
 
   let blokMain =
@@ -4928,6 +5591,7 @@ function buatLoaderVM(
       "if " + vGenKey + " then " + vGenKey + "[ " +
       luaLong(opsi.vmKeyName) + " ]={key=" +
       vWebSeed + ",used=false} end;" +
+      blokFetchCF +
       "local Vvar={};" + vmEmbed +
       "local " + vFn + "=" + vLs0 +
       "(table.concat(Vvar));Vvar=nil;" +
@@ -5160,6 +5824,40 @@ async function buatObfV2(
 
   logConsole("web key generated, vm inside output");
 
+  const pakaiCompress = !!(opsi && opsi.compress);
+  let cfKey = null;
+
+  if (opsi && opsi.cfvmf) {
+    const cfSecretHash = randomSeed();
+    const cfKeyData = await kirimKey({
+      mode: "keygen",
+      secretHash: cfSecretHash,
+      ttl: 0,
+      permanent: true
+    });
+
+    if (!cfKeyData.id ||
+        !Number.isInteger(cfKeyData.seed)) {
+      throw new Error(
+        "api/build belum keupdate, " +
+        "deploy build terbaru dulu"
+      );
+    }
+
+    cfKey = {
+      id: cfKeyData.id,
+      secretHash: cfSecretHash,
+      keyName: teksAcak(18)
+    };
+    srcVM = buatCFVMF(srcVM, {
+      keyName: cfKey.keyName,
+      seed: cfKeyData.seed,
+      pakaiJunk: pakaiJunk,
+      compress: pakaiCompress
+    });
+    logConsole("cfvmf done, building vm1");
+  }
+
   const vmKeyName = teksAcak(18);
   let guardian = null;
   let vmCode = null;
@@ -5170,7 +5868,8 @@ async function buatObfV2(
       {
         antiTamper: true,
         compact: true,
-        junkCount: 6,
+        compress: pakaiCompress,
+        junkCount: pakaiCompress ? 0 : 6,
         junkSkalaCap: 1024,
         webKey: {
           seed: keyData.seed,
@@ -5201,7 +5900,8 @@ async function buatObfV2(
           {
             antiTamper: true,
             compact: true,
-            junkCount: 6,
+            compress: pakaiCompress,
+            junkCount: pakaiCompress ? 0 : 6,
             junkSkalaCap: 1024
           }
         );
@@ -5229,7 +5929,8 @@ async function buatObfV2(
       srcVM, pakaiState, freezeKey, null,
       {
         compact: true,
-        junkCount: 6,
+        compress: pakaiCompress,
+        junkCount: pakaiCompress ? 0 : 6,
         junkSkalaCap: 1024,
         webKey: {
           seed: keyData.seed,
@@ -5245,14 +5946,21 @@ async function buatObfV2(
     {
       vmCode: vmCode,
       vmKeyName: vmKeyName,
-      junkCount: 6,
+      cfKey: cfKey,
+      junkCount: pakaiCompress ? 0 : 6,
       junkSkalaCap: 1024
     }
   );
 
   const code = buatObfV1(
     loader, pakaiJunk, exeOnly, false,
-    { junkSkala: 0, junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
+    {
+      junkSkala: 0,
+      junkCount: pakaiCompress ? 0 : 4,
+      junkSkalaCap: 1024,
+      quoteMix: false,
+      compress: pakaiCompress
+    }
   );
 
   if (macroAda(native)) {
@@ -9458,30 +10166,44 @@ function buatLineSplit(src, pakaiState, native, opsi) {
   return parts.join(";");
 }
 
-async function buatObfV3(src, pakaiJunk, exeOnly) {
+async function buatObfV3(
+  src, pakaiJunk, exeOnly, pakaiCompress
+) {
   const native = ekstrakMacro(src);
   const lineCode = buatLineSplit(
     native.src, true, native
   );
   const v1Code = buatObfV1(
     lineCode, pakaiJunk, false, true,
-    { junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
+    {
+      junkCount: pakaiCompress ? 0 : 4,
+      junkSkalaCap: 1024,
+      quoteMix: false,
+      compress: pakaiCompress
+    }
   );
   const code = await buatObfV2(
-    v1Code, pakaiJunk, true, true
+    v1Code, pakaiJunk, true, true,
+    { compress: pakaiCompress }
   );
 
   const hasil = macroAda(native) ?
     bungkusMacro(code, native, false) :
     "return(function(...) " + code + " end)(...)";
 
-  return "-- this code was obfuscator by " +
+  return "-- this code was obfuscated by " +
     "LuauShield v3 ( https://" + domainWeb +
     " )\n\n" + hasil;
 }
 
-async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
+async function buatObfV4(
+  src, pakaiJunk, exeOnly, versi, opsiTambahan
+) {
   const native = ekstrakMacro(src);
+  const pakaiCFVMF =
+    !!(opsiTambahan && opsiTambahan.cfvmf);
+  const pakaiCompress =
+    !!(opsiTambahan && opsiTambahan.compress);
   let code = null;
 
   if (!macroAda(native) && native.src.length > 60000) {
@@ -9495,7 +10217,12 @@ async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
 
     code = await buatObfV2(
       lineCode, pakaiJunk, true, true,
-      { doubleVM: true, guardian: true }
+      {
+        doubleVM: true,
+        guardian: true,
+        cfvmf: pakaiCFVMF,
+        compress: pakaiCompress
+      }
     );
   } else if (
     !macroAda(native) && native.src.length > 12000
@@ -9507,27 +10234,49 @@ async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
     const lineCode = buatLineSplit(
       native.src, true, native, { group: 20 }
     );
-    const v1Code = buatObfV1(
-      lineCode, pakaiJunk, false, true,
-      { junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
-    );
+    const isiVM1 = pakaiCFVMF ? lineCode :
+      buatObfV1(
+        lineCode, pakaiJunk, false, true,
+        {
+          junkCount: pakaiCompress ? 0 : 4,
+          junkSkalaCap: 1024,
+          quoteMix: false,
+          compress: pakaiCompress
+        }
+      );
 
     code = await buatObfV2(
-      v1Code, pakaiJunk, true, true,
-      { doubleVM: true, guardian: true }
+      isiVM1, pakaiJunk, true, true,
+      {
+        doubleVM: true,
+        guardian: true,
+        cfvmf: pakaiCFVMF,
+        compress: pakaiCompress
+      }
     );
   } else {
     const lineCode = buatLineSplit(
       native.src, true, native
     );
-    const v1Code = buatObfV1(
-      lineCode, pakaiJunk, false, true,
-      { junkCount: 4, junkSkalaCap: 1024, quoteMix: false }
-    );
+    const isiVM1 = pakaiCFVMF ? lineCode :
+      buatObfV1(
+        lineCode, pakaiJunk, false, true,
+        {
+          junkCount: pakaiCompress ? 0 : 4,
+          junkSkalaCap: 1024,
+          quoteMix: false,
+          compress: pakaiCompress
+        }
+      );
 
     code = await buatObfV2(
-      v1Code, pakaiJunk, true, true,
-      { doubleVM: true, guardian: true }
+      isiVM1, pakaiJunk, true, true,
+      {
+        doubleVM: true,
+        guardian: true,
+        cfvmf: pakaiCFVMF,
+        compress: pakaiCompress
+      }
     );
   }
 
@@ -9535,14 +10284,19 @@ async function buatObfV4(src, pakaiJunk, exeOnly, versi) {
     bungkusMacro(code, native, false) :
     "return(function(...) " + code + " end)(...)";
 
-  return "-- this code was obfuscator by " +
+  return "-- this code was obfuscated by " +
     "LuauShield " + (versi || "v4") +
     " ( https://" + domainWeb +
     " )\n\n" + hasil;
 }
 
-async function buatObfV5(src, pakaiJunk, exeOnly) {
-  return buatObfV4(src, pakaiJunk, exeOnly, "v5");
+async function buatObfV5(
+  src, pakaiJunk, exeOnly, pakaiCompress
+) {
+  return buatObfV4(
+    src, pakaiJunk, exeOnly, "v5",
+    { cfvmf: true, compress: pakaiCompress }
+  );
 }
 
 let obfRunning = false;
@@ -9843,35 +10597,55 @@ buatBtn.addEventListener(
     let code = "";
 
     try {
+      const pakaiCompress = !!(
+        compressCheckbox && compressCheckbox.checked
+      );
+
+      if (pakaiCompress) {
+        logConsole("compress on");
+      }
+
       if (version === "v1") {
         code = buatObfV1(
           input.value,
           junk.checked,
-          exe.checked
+          exe.checked,
+          false,
+          {
+            compress: pakaiCompress,
+            junkCount: pakaiCompress ? 0 : undefined,
+            quoteMix: pakaiCompress ? false : undefined
+          }
         );
       } else if (version === "v2") {
         code = await buatObfV2(
           input.value,
           junk.checked,
-          exe.checked
+          exe.checked,
+          false,
+          { compress: pakaiCompress }
         );
       } else if (version === "v3") {
         code = await buatObfV3(
           input.value,
           junk.checked,
-          true
+          true,
+          pakaiCompress
         );
       } else if (version === "v4") {
         code = await buatObfV4(
           input.value,
           junk.checked,
-          true
+          true,
+          "v4",
+          { compress: pakaiCompress }
         );
       } else if (version === "v5") {
         code = await buatObfV5(
           input.value,
           junk.checked,
-          true
+          true,
+          pakaiCompress
         );
       }
     } catch (e) {
@@ -10065,5 +10839,5 @@ setTheme(themeAwal === "light" ? "light" : "dark");
 pilihPage("home");
 
     </script>
-  <script>(function(){var loc=location.href.replace(/#.*$/,"");var ATTR_NAMES=["data-product-id","data-productid","data-product_id","product-id","productid","product_id","data-source-entity-id","source-entity-id","source_entity_id","data-product","data-metadata","data-meta"];var DATASET_KEYS=["productId","productid","product_id","sourceEntityId","sourceentityid","source_entity_id","product","metadata","meta"];function readProductId(value){if(typeof value!=="string"||value.length===0)return null;if(/^[0-9]{6,}$/.test(value))return value;var match=value.match(/(?:product(?:_|-)?id|source(?:_|-)?entity(?:_|-)?id)["'=:\s]+([0-9]{6,})/i);return match?match[1]:null}function extractProductId(start){for(var node=start;node&&node!==document.body;node=node.parentElement){for(var i=0;i<ATTR_NAMES.length;i++){var attrValue=node.getAttribute&&node.getAttribute(ATTR_NAMES[i]);var attrProductId=readProductId(attrValue);if(attrProductId)return attrProductId}var dataset=node.dataset||null;if(dataset){for(var j=0;j<DATASET_KEYS.length;j++){var dataValue=dataset[DATASET_KEYS[j]];var dataProductId=readProductId(dataValue);if(dataProductId)return dataProductId}}}return null}function isInlineMediaSlotElement(node){return !!(node&&node.getAttribute&&node.getAttribute("data-clippy-inline-media-slot")!==null)}function findInlineMediaSlot(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(isInlineMediaSlotElement(node))return node}return null}function readInlineMediaUrl(node){if(!node)return null;return node.getAttribute&&((node.getAttribute("data-clippy-inline-media-url")||node.getAttribute("data-url")||node.getAttribute("data_url")))||node.href||null}function stripHash(url){return String(url).replace(/#.*$/,"")}function urlsMatch(a,b){if(!a||!b)return false;try{return stripHash(new URL(a,loc).href)===stripHash(new URL(b,loc).href)}catch(_){return stripHash(a)===stripHash(b)}}function isFirstPartyReelUrl(value){try{var url=new URL(value,loc);if(url.protocol!=="https:")return false;var host=url.hostname.toLowerCase();var supported=host==="instagram.com"||host.endsWith(".instagram.com")||host==="facebook.com"||host.endsWith(".facebook.com");return supported&&/\/reels?\//i.test(url.pathname)}catch(_){return false}}function isInlineMediaUrlClick(node,href){var slot=findInlineMediaSlot(node);if(!slot)return false;var slotUrl=readInlineMediaUrl(slot);if(slotUrl)return urlsMatch(href,slotUrl);return isFirstPartyReelUrl(href)}function findDataHref(start){for(var node=start;node&&node!==document.body;node=node.parentElement){if(node.getAttribute){var href=node.getAttribute("data-href")||node.getAttribute("data-url");if(href)return{href:href,node:node}}}return null}var nativeOpen=window.open;window.open=function(url){if(parent!==window&&typeof url==="string"&&/^https?:\/\//.test(url)){if(navigator.userActivation&&navigator.userActivation.isActive)parent.postMessage({type:"ecto:usercontent-link-click",href:url},"*");return null}return nativeOpen?nativeOpen.apply(window,arguments):null};document.addEventListener("click",function(e){var target=e.target instanceof Element?e.target:null;if(!target)return;if(parent===window)return;var a=target.closest?target.closest("a[href]"):null;if(a&&a.href&&/^https?:\/\//.test(a.href)&&a.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(a,a.href))return;var productId=extractProductId(target)||extractProductId(a);if(productId){e.preventDefault();parent.postMessage({type:"ecto-artifact-link-click",productId:productId},"*");return}e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:a.href},"*");return}var dataHref=findDataHref(target);if(dataHref&&/^https?:\/\//.test(dataHref.href)&&dataHref.href.replace(/#.*$/,"")!==loc){if(isInlineMediaUrlClick(dataHref.node,dataHref.href))return;e.preventDefault();parent.postMessage({type:"ecto:usercontent-link-click",href:dataHref.href},"*")}},true)})();</script><script>(function(){var FOCUS_TYPE="ecto:artifact-focus-request";var CLOSE_TYPE="ecto:artifact-close-request";function focusArtifactDocument(){var body=document.body;if(!body)return;try{window.focus();}catch(e){}if(!body.hasAttribute("tabindex"))body.setAttribute("tabindex","-1");try{body.focus({preventScroll:true});}catch(e){try{body.focus();}catch(e2){}}}window.addEventListener("message",function(event){if(event.source!==window.parent)return;var data=event.data;if(!data||typeof data!=="object"||data.type!==FOCUS_TYPE)return;if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",focusArtifactDocument,{once:true});return;}focusArtifactDocument();});window.addEventListener("keydown",function(event){if(event.key!=="Escape")return;window.setTimeout(function(){if(event.defaultPrevented)return;window.parent.postMessage({type:CLOSE_TYPE},"*");},0);});})();</script></body>
+  </body>
 </html>
